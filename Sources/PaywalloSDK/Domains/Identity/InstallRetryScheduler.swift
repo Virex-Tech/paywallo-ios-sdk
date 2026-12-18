@@ -77,7 +77,8 @@ public final class InstallRetryScheduler {
         idfv: String?,
         anonId: String?,
         installedAt: Double,
-        rawReferrer: String?
+        rawReferrer: String?,
+        appleAdsToken: String? = nil
     ) async {
         if await storage.get(PaywalloConstants.deferredMatchDoneKey) != nil { return }
 
@@ -88,7 +89,8 @@ public final class InstallRetryScheduler {
             idfv: idfv,
             anonId: anonId,
             installedAt: installedAt,
-            rawReferrer: rawReferrer
+            rawReferrer: rawReferrer,
+            appleAdsToken: appleAdsToken
         )
         guard let payload = payload else { return }
 
@@ -303,7 +305,8 @@ func buildDeferredMatchPayload(
     idfv: String?,
     anonId: String?,
     installedAt: Double,
-    rawReferrer: String?
+    rawReferrer: String?,
+    appleAdsToken: String? = nil
 ) -> Data? {
     var body: [String: Any] = [
         "platform": PaywalloConstants.sdkPlatform,
@@ -317,6 +320,7 @@ func buildDeferredMatchPayload(
     if let idfv = idfv, !idfv.isEmpty { body["idfv"] = idfv }
     if let rawReferrer = rawReferrer, !rawReferrer.isEmpty { body["installReferrer"] = rawReferrer }
     if let country = country, !country.isEmpty { body["country"] = country }
+    if let appleAdsToken = appleAdsToken, !appleAdsToken.isEmpty { body["appleAdsToken"] = appleAdsToken }
 
     if let device = deviceData {
         body["deviceModel"] = device.modelId.isEmpty ? device.model : device.modelId

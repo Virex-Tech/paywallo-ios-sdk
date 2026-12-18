@@ -5,14 +5,17 @@ public final class InstallTracker {
     private let attributionTracker: AttributionTracker
     private let retryScheduler: InstallRetryScheduler
     private let debug: Bool
+    private let appleAdsToken: () async -> String?
     private var trackingInProgress = false
 
     public init(
         storage: SecureStorage = .shared,
         debug: Bool = false,
         attributionTracker: AttributionTracker = .shared,
-        deepLinkStore: DeferredDeepLinkStore = .shared
+        deepLinkStore: DeferredDeepLinkStore = .shared,
+        appleAdsToken: @escaping () async -> String? = { await AppleAdsTokenProvider.token() }
     ) {
+        self.appleAdsToken = appleAdsToken
         self.storage = storage
         self.debug = debug
         self.attributionTracker = attributionTracker
@@ -199,6 +202,12 @@ public final class InstallTracker {
         if let idfa = advertisingIds?.idfa { payload["idfa"] = AnyCodable(idfa) }
         if let idfv = advertisingIds?.idfv { payload["idfv"] = AnyCodable(idfv) }
 
+        // Apple Ads attribution token (AdServices, no ATT). Same token feeds the deferred match.
+        // 2s cap: a slow device must not delay the critical install event.
+        let provider = appleAdsToken
+        let appleToken = await AppleAdsTokenProvider.token(timeout: 2) { await provider() }
+        if let appleToken = appleToken { payload["appleAdsToken"] = AnyCodable(appleToken) }
+
         // Install is a one-shot, non-recoverable event — dispatched as `critical` so it
         // posts directly and, on failure, lands in PendingRetry instead of queueing
         // behind normal events. `installEventId` is stable across retries so the backend
@@ -216,7 +225,8 @@ public final class InstallTracker {
                 idfv: advertisingIds?.idfv,
                 anonId: effectiveAnonId,
                 installedAt: installedAt,
-                rawReferrer: referrer?.rawReferrer
+                rawReferrer: referrer?.rawReferrer,
+                appleAdsToken: appleToken
             )
         }
 

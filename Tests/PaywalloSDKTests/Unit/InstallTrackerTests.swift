@@ -187,6 +187,28 @@ final class InstallTrackerTests: XCTestCase {
         XCTAssertNotNil(firstPayload["installEventId"]?.value as? String)
     }
 
+    func testAppleAdsToken_isIncludedWhenProviderReturnsOne() async {
+        tracker = InstallTracker(
+            storage: storage,
+            attributionTracker: attributionTracker,
+            deepLinkStore: DeferredDeepLinkStore(storage: storage),
+            appleAdsToken: { "apple-token-123" }
+        )
+        await track()
+        XCTAssertEqual(firstPayload["appleAdsToken"]?.value as? String, "apple-token-123")
+    }
+
+    func testAppleAdsToken_isOmittedWhenProviderReturnsNil() async {
+        tracker = InstallTracker(
+            storage: storage,
+            attributionTracker: attributionTracker,
+            deepLinkStore: DeferredDeepLinkStore(storage: storage),
+            appleAdsToken: { nil }
+        )
+        await track()
+        XCTAssertNil(firstPayload["appleAdsToken"])
+    }
+
     func testInstallClassificationIsTheEnumString() async {
         await track(deviceData: makeDeviceData())
         XCTAssertEqual(firstPayload["installClassification"]?.value as? String, "new_install")
