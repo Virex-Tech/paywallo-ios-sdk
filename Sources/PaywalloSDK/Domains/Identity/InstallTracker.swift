@@ -13,9 +13,11 @@ public final class InstallTracker {
         debug: Bool = false,
         attributionTracker: AttributionTracker = .shared,
         deepLinkStore: DeferredDeepLinkStore = .shared,
-        appleAdsToken: @escaping () async -> String? = { await AppleAdsTokenProvider.token() }
+        appleAdsToken: (() async -> String?)? = nil
     ) {
-        self.appleAdsToken = appleAdsToken
+        // nil = real AdServices provider. It is internal, so it cannot be the default
+        // argument of a public init; tests inject their own closure.
+        self.appleAdsToken = appleAdsToken ?? { await AppleAdsTokenProvider.token() }
         self.storage = storage
         self.debug = debug
         self.attributionTracker = attributionTracker

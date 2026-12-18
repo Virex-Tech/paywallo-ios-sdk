@@ -15,12 +15,15 @@ enum AppleAdsTokenProvider {
         if let hit = cachedToken() { return hit }
         // Off the caller's executor: attributionToken() is synchronous and can be slow.
         let fresh: String? = await Task.detached(priority: .utility) { fetch() }.value
-        if let fresh = fresh {
-            lock.lock()
-            cached = (fresh, Date())
-            lock.unlock()
-        }
+        if let fresh = fresh { store(fresh) }
         return fresh
+    }
+
+    // Sync helper: NSLock is unavailable from async contexts in Swift 6.
+    private static func store(_ token: String) {
+        lock.lock()
+        defer { lock.unlock() }
+        cached = (token, Date())
     }
 
     /// `token()` capped at `seconds`: on timeout returns nil right away, while the fetch
