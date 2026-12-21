@@ -16,9 +16,6 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - **Apple Ads (AdServices) no install**: o SDK lê o token de atribuição do Apple Ads (`AppleAdsTokenProvider`) e o envia no install, com retry pelo `InstallTracker`. Tolera o framework ausente e espera no máximo 2 s.
 - `onboardingBranch(key:value:)`: registra a resposta de uma ramificação do onboarding para o painel mostrar o abandono por caminho. `key`: letras ASCII, dígitos, `_ . -` (1–64); `value`: texto livre de 1–64 caracteres (sem controle, fora `__none__`/`__other__`/`__all__`); fora disso é ignorado com aviso (`print`, sempre). Ex.: `onboardingBranch(key: "objetivo", value: "perder peso")`.
 
-- `onboardingBranch(key:value:)`: registra a resposta de uma ramificação do onboarding
-  para o painel mostrar o abandono por caminho. `key`: letras ASCII, dígitos, `_ . -` (1–64); `value`: texto livre de 1–64 caracteres (sem controle, fora `__none__`/`__other__`/`__all__`); fora disso é ignorado com aviso (`print`, sempre). Ex.: `onboardingBranch(key: "objetivo", value: "perder peso")`.
-
 ## [2.9.1] - 2026-09-15
 
 ### Precisa agir?
