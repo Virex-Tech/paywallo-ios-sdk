@@ -17,7 +17,7 @@ No `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.9.1")
+    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.11.0")
 ]
 ```
 
@@ -87,7 +87,7 @@ Nenhuma é dependência obrigatória — o SDK funciona sem elas.
 
 ## Versão
 
-Esta distribuição segue a versão **2.9.1**. Os SDKs Paywallo para Android (Kotlin) e React Native estão na 2.9.0: a 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
+Esta distribuição segue a versão **2.11.0**, a mesma do SDK Paywallo para Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
 
 Histórico de mudanças em [CHANGELOG.md](CHANGELOG.md).
 
