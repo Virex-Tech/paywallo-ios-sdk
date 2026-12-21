@@ -9,6 +9,14 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
+## [2.12.0] - 2026-12-21
+
+Release de alinhamento: os 4 SDKs do Paywallo (React Native, Flutter, Kotlin, Swift) passam a sair na mesma versão. Sem mudança de código do SDK desde a 2.11.0.
+
+### Precisa agir?
+
+Nada. Sem mudança de API nem de comportamento; só sobe o número da versão (`PaywalloConstants.sdkVersion` passa a enviar `2.12.0`).
+
 ## [2.11.0] - 2026-12-21
 
 ### Adicionado
