@@ -1,7 +1,7 @@
 import Foundation
 
 /// One-shot gate: the first `fire()` wins and every later one is ignored.
-private actor DeadlineGate {
+actor DeadlineGate {
     private var continuation: CheckedContinuation<Void, Never>?
     private var fired = false
 
@@ -13,11 +13,37 @@ private actor DeadlineGate {
         }
     }
 
+    /// Suspends until the first `fire()`.
+    func wait() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            attach(continuation)
+        }
+    }
+
     func fire() {
         guard !fired else { return }
         fired = true
         continuation?.resume()
         continuation = nil
+    }
+}
+
+/// Result of an operation bounded by `withDeadline`, which may still be running.
+final class DeadlineBox<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var stored: Value?
+
+    var value: Value? {
+        get {
+            lock.lock()
+            defer { lock.unlock() }
+            return stored
+        }
+        set {
+            lock.lock()
+            defer { lock.unlock() }
+            stored = newValue
+        }
     }
 }
 

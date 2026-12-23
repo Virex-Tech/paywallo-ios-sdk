@@ -13,6 +13,14 @@ public protocol PaywalloWebViewDelegate: AnyObject {
     func webView(_ webView: PaywalloWebView, didReceiveMessage message: PaywallMessage)
     func webViewDidFinishLoad(_ webView: PaywalloWebView)
     func webView(_ webView: PaywalloWebView, didFailWithError error: Error)
+    func webViewContentProcessDidTerminate(_ webView: PaywalloWebView)
+    /// Only with `allowedOrigin`: the message body as sent by the page.
+    func webView(_ webView: PaywalloWebView, didReceiveRawMessage body: String)
+}
+
+public extension PaywalloWebViewDelegate {
+    func webView(_ webView: PaywalloWebView, didReceiveRawMessage body: String) {}
+    func webViewContentProcessDidTerminate(_ webView: PaywalloWebView) {}
 }
 
 // MARK: - PaywalloWebView
@@ -21,6 +29,8 @@ public protocol PaywalloWebViewDelegate: AnyObject {
 /// - Injects the ReactNativeWebView bridge shim on page load.
 /// - Handles messages from JS via the "paywallo" message handler.
 /// - URL policy: allows https://, about:, mailto:, itms-apps://. Blocks http://, javascript:, data:.
+/// - With `allowedOrigin` (paywalls v2): messages only from the main frame of that origin,
+///   navigation outside it never happens inside the view.
 public final class PaywalloWebView: NSObject {
 
     // MARK: - Public
@@ -28,7 +38,17 @@ public final class PaywalloWebView: NSObject {
     public let webView: WKWebView
     public weak var delegate: PaywalloWebViewDelegate?
 
+    private var allowedOrigin: URL?
+
     // MARK: - Init
+
+    convenience init(allowedOrigin: URL) {
+        self.init()
+        self.allowedOrigin = allowedOrigin
+#if os(iOS)
+        webView.scrollView.contentInsetAdjustmentBehavior = .never
+#endif
+    }
 
     public override init() {
         let config = WKWebViewConfiguration()
@@ -73,6 +93,10 @@ public final class PaywalloWebView: NSObject {
     // MARK: - JS Evaluation
 
     public func evaluateJavaScript(_ script: String) {
+        // The script carries user data: never run it on a page from somewhere else.
+        if let allowedOrigin {
+            guard let current = webView.url, PaywallURLPolicy.sameOrigin(current, allowedOrigin) else { return }
+        }
         webView.evaluateJavaScript(script, completionHandler: nil)
     }
 
@@ -106,6 +130,19 @@ extension PaywalloWebView: WKScriptMessageHandler {
     ) {
         guard let body = scriptMessage.body as? String else { return }
 
+        if let allowedOrigin {
+            let origin = scriptMessage.frameInfo.securityOrigin
+            var components = URLComponents()
+            components.scheme = origin.protocol
+            components.host = origin.host
+            components.port = origin.port == 0 ? nil : origin.port
+            guard scriptMessage.frameInfo.isMainFrame, let url = components.url,
+                  PaywallURLPolicy.sameOrigin(url, allowedOrigin) else { return }
+            // v2 parses the raw body itself.
+            delegate?.webView(self, didReceiveRawMessage: body)
+            return
+        }
+
         if let message = PaywallMessageParser.parse(body) {
             delegate?.webView(self, didReceiveMessage: message)
         }
@@ -121,7 +158,7 @@ extension PaywalloWebView: WKNavigationDelegate {
     }
 
     public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        delegate?.webView(self, didFailWithError: error)
+        report(error)
     }
 
     public func webView(
@@ -129,7 +166,54 @@ extension PaywalloWebView: WKNavigationDelegate {
         didFailProvisionalNavigation navigation: WKNavigation!,
         withError error: Error
     ) {
+        report(error)
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        delegate?.webViewContentProcessDidTerminate(self)
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationResponse: WKNavigationResponse,
+        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+    ) {
+        if allowedOrigin != nil, navigationResponse.isForMainFrame,
+           let response = navigationResponse.response as? HTTPURLResponse, response.statusCode >= 400 {
+            delegate?.webView(self, didFailWithError: URLError(.badServerResponse))
+            decisionHandler(.cancel)
+            return
+        }
+        decisionHandler(.allow)
+    }
+
+    private func report(_ error: Error) {
+        // A navigation we cancelled ourselves (policy above) is not a load failure.
+        let failure = error as NSError
+        if allowedOrigin != nil,
+           (failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled)
+            || (failure.domain == "WebKitErrorDomain" && failure.code == 102) {
+            return
+        }
         delegate?.webView(self, didFailWithError: error)
+    }
+
+    private func decidePaywallNavigation(
+        _ action: WKNavigationAction, url: URL, allowedOrigin: URL
+    ) -> WKNavigationActionPolicy {
+        let scheme = url.scheme?.lowercased() ?? ""
+        // Subframes (videos, etc.) cannot talk to the SDK.
+        if let frame = action.targetFrame, !frame.isMainFrame {
+            return scheme == "https" || scheme == "about" ? .allow : .cancel
+        }
+        if action.targetFrame != nil, PaywallURLPolicy.sameOrigin(url, allowedOrigin) { return .allow }
+        // Outside the origin: the system opens it, and only if the user tapped.
+        if action.navigationType == .linkActivated, ["https", "mailto", "itms-apps"].contains(scheme) {
+#if os(iOS)
+            UIApplication.shared.open(url, options: [:], completionHandler: nil)
+#endif
+        }
+        return .cancel
     }
 
     public func webView(
@@ -139,6 +223,11 @@ extension PaywalloWebView: WKNavigationDelegate {
     ) {
         guard let url = navigationAction.request.url else {
             decisionHandler(.cancel)
+            return
+        }
+
+        if let allowedOrigin {
+            decisionHandler(decidePaywallNavigation(navigationAction, url: url, allowedOrigin: allowedOrigin))
             return
         }
 

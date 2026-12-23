@@ -1,0 +1,495 @@
+{
+	"cases": [
+		{
+			"distinctId": "a",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 3538882185,
+			"bucket": 85
+		},
+		{
+			"distinctId": "a",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 1458600744,
+			"bucket": 44
+		},
+		{
+			"distinctId": "a",
+			"key": "seed",
+			"hash": 602621478,
+			"bucket": 78
+		},
+		{
+			"distinctId": "ab",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2892161932,
+			"bucket": 32
+		},
+		{
+			"distinctId": "ab",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 1920194469,
+			"bucket": 69
+		},
+		{
+			"distinctId": "ab",
+			"key": "seed",
+			"hash": 1798604005,
+			"bucket": 5
+		},
+		{
+			"distinctId": "abc",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 1106453511,
+			"bucket": 11
+		},
+		{
+			"distinctId": "abc",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 4293504958,
+			"bucket": 58
+		},
+		{
+			"distinctId": "abc",
+			"key": "seed",
+			"hash": 2469937282,
+			"bucket": 82
+		},
+		{
+			"distinctId": "abcd",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 606469153,
+			"bucket": 53
+		},
+		{
+			"distinctId": "abcd",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 569352418,
+			"bucket": 18
+		},
+		{
+			"distinctId": "abcd",
+			"key": "seed",
+			"hash": 2342440593,
+			"bucket": 93
+		},
+		{
+			"distinctId": "user-1",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 200260136,
+			"bucket": 36
+		},
+		{
+			"distinctId": "user-1",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 2994291927,
+			"bucket": 27
+		},
+		{
+			"distinctId": "user-1",
+			"key": "seed",
+			"hash": 1016453095,
+			"bucket": 95
+		},
+		{
+			"distinctId": "user-2",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2659124762,
+			"bucket": 62
+		},
+		{
+			"distinctId": "user-2",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 1247855160,
+			"bucket": 60
+		},
+		{
+			"distinctId": "user-2",
+			"key": "seed",
+			"hash": 2877551852,
+			"bucket": 52
+		},
+		{
+			"distinctId": "ção",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 3833394695,
+			"bucket": 95
+		},
+		{
+			"distinctId": "ção",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 3514803155,
+			"bucket": 55
+		},
+		{
+			"distinctId": "ção",
+			"key": "seed",
+			"hash": 947373088,
+			"bucket": 88
+		},
+		{
+			"distinctId": "café",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2621357716,
+			"bucket": 16
+		},
+		{
+			"distinctId": "café",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 3175797485,
+			"bucket": 85
+		},
+		{
+			"distinctId": "café",
+			"key": "seed",
+			"hash": 2079277243,
+			"bucket": 43
+		},
+		{
+			"distinctId": "café",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 3142228139,
+			"bucket": 39
+		},
+		{
+			"distinctId": "café",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 386012433,
+			"bucket": 33
+		},
+		{
+			"distinctId": "café",
+			"key": "seed",
+			"hash": 2517237511,
+			"bucket": 11
+		},
+		{
+			"distinctId": "😀",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2450518857,
+			"bucket": 57
+		},
+		{
+			"distinctId": "😀",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 2336978812,
+			"bucket": 12
+		},
+		{
+			"distinctId": "😀",
+			"key": "seed",
+			"hash": 1908077689,
+			"bucket": 89
+		},
+		{
+			"distinctId": "👨‍👩‍👧",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 3021967118,
+			"bucket": 18
+		},
+		{
+			"distinctId": "👨‍👩‍👧",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 3526712789,
+			"bucket": 89
+		},
+		{
+			"distinctId": "👨‍👩‍👧",
+			"key": "seed",
+			"hash": 2487510856,
+			"bucket": 56
+		},
+		{
+			"distinctId": "$paywallo_anon:9d1f0c2e-7b3a-4c5d-8e6f-0a1b2c3d4e5f",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 827391352,
+			"bucket": 52
+		},
+		{
+			"distinctId": "$paywallo_anon:9d1f0c2e-7b3a-4c5d-8e6f-0a1b2c3d4e5f",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:2",
+			"hash": 3717794643,
+			"bucket": 43
+		},
+		{
+			"distinctId": "$paywallo_anon:9d1f0c2e-7b3a-4c5d-8e6f-0a1b2c3d4e5f",
+			"key": "seed",
+			"hash": 2279613137,
+			"bucket": 37
+		},
+		{
+			"distinctId": "edge-7",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2725949100,
+			"bucket": 0
+		},
+		{
+			"distinctId": "edge-63",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2990190389,
+			"bucket": 89
+		},
+		{
+			"distinctId": "edge-6",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 2094972590,
+			"bucket": 90
+		},
+		{
+			"distinctId": "edge-85",
+			"key": "3f2b8c1e-5d4a-4f6b-9a7c-1e2d3c4b5a69:1",
+			"hash": 1517793499,
+			"bucket": 99
+		}
+	],
+	"pick": [
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 0,
+			"expected": "A"
+		},
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 44,
+			"expected": "A"
+		},
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 45,
+			"expected": "B"
+		},
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 89,
+			"expected": "B"
+		},
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 90,
+			"expected": "H"
+		},
+		{
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			],
+			"bucket": 99,
+			"expected": "H"
+		},
+		{
+			"variants": [
+				{
+					"id": "Z",
+					"type": "paywall",
+					"percentage": 0
+				},
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 100
+				}
+			],
+			"bucket": 0,
+			"expected": "A"
+		}
+	],
+	"assignment": [
+		{
+			"name": "gravado válido vence o sorteio",
+			"epoch": 1,
+			"stored": {
+				"epoch": 1,
+				"variantId": "B"
+			},
+			"bucket": 0,
+			"expected": "B",
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			]
+		},
+		{
+			"name": "epoch novo sorteia de novo",
+			"epoch": 2,
+			"stored": {
+				"epoch": 1,
+				"variantId": "B"
+			},
+			"bucket": 0,
+			"expected": "A",
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			]
+		},
+		{
+			"name": "variante removida sorteia de novo",
+			"epoch": 1,
+			"stored": {
+				"epoch": 1,
+				"variantId": "X"
+			},
+			"bucket": 95,
+			"expected": "H",
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			]
+		},
+		{
+			"name": "sem gravado",
+			"epoch": 1,
+			"stored": null,
+			"bucket": 45,
+			"expected": "B",
+			"variants": [
+				{
+					"id": "A",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "B",
+					"type": "paywall",
+					"percentage": 45
+				},
+				{
+					"id": "H",
+					"type": "holdout",
+					"percentage": 10
+				}
+			]
+		}
+	]
+}

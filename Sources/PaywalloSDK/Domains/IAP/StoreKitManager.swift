@@ -16,6 +16,7 @@ public struct TransactionUpdate {
     public let productId: String
     public let updateType: TransactionUpdateType
     public let transactionDate: Date
+    var transaction: StoreKit.Transaction? = nil
 }
 
 // MARK: - StoreKitManager
@@ -26,6 +27,7 @@ public final class StoreKitManager: @unchecked Sendable {
 
     private var transactionListener: Task<Void, Never>?
     private var finishedTransactions: Set<UInt64> = []
+    private let finishedLock = NSLock()
     private var onTransactionUpdate: ((TransactionUpdate) -> Void)?
     private var debug = false
 
@@ -73,9 +75,9 @@ public final class StoreKitManager: @unchecked Sendable {
             case .verified(let transaction):
                 log("Purchase verified: txn \(transaction.id)")
                 return (transaction, jws)
-            case .unverified(let transaction, let error):
+            case .unverified(_, let error):
                 log("Purchase unverified: \(error.localizedDescription)")
-                return (transaction, jws)
+                throw PurchaseErrorFactory.create(PurchaseErrorCode.validationFailed)
             }
         case .userCancelled:
             throw PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled)
@@ -90,13 +92,18 @@ public final class StoreKitManager: @unchecked Sendable {
 
     public func finishTransaction(_ transaction: StoreKit.Transaction) async {
         // Idempotency guard
-        guard !finishedTransactions.contains(transaction.id) else {
+        guard claimFinish(transaction.id) else {
             log("Transaction \(transaction.id) already finished, skipping")
             return
         }
-        finishedTransactions.insert(transaction.id)
         await transaction.finish()
         log("Finished transaction \(transaction.id)")
+    }
+
+    private func claimFinish(_ id: UInt64) -> Bool {
+        finishedLock.lock()
+        defer { finishedLock.unlock() }
+        return finishedTransactions.insert(id).inserted
     }
 
     // MARK: - Active Transactions
@@ -107,7 +114,7 @@ public final class StoreKitManager: @unchecked Sendable {
 
     /// Active entitlements paired with their JWS representation.
     ///
-    /// `restore()` needs the signed payload as `receipt_data` and `StoreKit.Transaction`
+    /// `restore()` returns the signed payload as the receipt and `StoreKit.Transaction`
     /// alone does not carry it — only the enclosing `VerificationResult` does.
     public func getActiveEntitlements() async -> [PurchaseOutcome] {
         var entitlements: [PurchaseOutcome] = []
@@ -169,7 +176,8 @@ public final class StoreKitManager: @unchecked Sendable {
             transactionId: String(transaction.id),
             productId: transaction.productID,
             updateType: updateType,
-            transactionDate: transaction.purchaseDate
+            transactionDate: transaction.purchaseDate,
+            transaction: transaction
         )
     }
 
@@ -196,7 +204,9 @@ public final class StoreKitManager: @unchecked Sendable {
     public func dispose() {
         transactionListener?.cancel()
         transactionListener = nil
+        finishedLock.lock()
         finishedTransactions.removeAll()
+        finishedLock.unlock()
         log("Disposed")
     }
 

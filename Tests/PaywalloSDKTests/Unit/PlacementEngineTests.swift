@@ -1,0 +1,537 @@
+import XCTest
+@testable import PaywalloSDK
+
+private final class StubProtocol: URLProtocol {
+    static let lock = NSLock()
+    static var handler: ((URLRequest) -> (Int, [String: String], Data))?
+    static var requests: [URLRequest] = []
+
+    static func paths() -> [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return requests.map { $0.url?.path ?? "" }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    override func startLoading() {
+        Self.lock.lock()
+        Self.requests.append(request)
+        let handler = Self.handler
+        Self.lock.unlock()
+        let (status, headers, body) = handler?(request) ?? (500, [:], Data())
+        let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: headers)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: body)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@MainActor
+private final class FakePresenter: PlacementPresenting {
+    var isAvailable = true
+    var isPresenting = false
+    var isBusy = false
+    var presented: [PresentRequest] = []
+    var preloaded: [String] = []
+    /// What the "user" does with each paywall.
+    var act: (PresentRequest, PresentEvents) async -> CloseOutcome = { _, events in
+        events.onVisible()
+        return .declined
+    }
+    private var dismissal: CheckedContinuation<CloseOutcome, Never>?
+
+    func present(_ request: PresentRequest, events: PresentEvents) async -> CloseOutcome {
+        isPresenting = true
+        presented.append(request)
+        defer { isPresenting = false }
+        return await act(request, events)
+    }
+
+    func waitForDismiss() async -> CloseOutcome {
+        await withCheckedContinuation { dismissal = $0 }
+    }
+
+    func preload(_ request: PresentRequest) async { preloaded.append(request.paywallId) }
+
+    var dismissals = 0
+
+    func dismiss() {
+        dismissals += 1
+        dismissal?.resume(returning: .programmatic)
+        dismissal = nil
+    }
+}
+
+@MainActor
+final class PlacementEngineTests: XCTestCase {
+    private let version = "11111111-1111-1111-1111-111111111111"
+    private var storage: NativeStorage!
+    private var directory: URL!
+    private var presenter: FakePresenter!
+    private var tracked: [(String, [String: AnyCodable])] = []
+    private var results: [String] = []
+
+    override func setUp() {
+        super.setUp()
+        let suite = "placements.\(UUID().uuidString)"
+        storage = NativeStorage(service: suite, defaults: UserDefaults(suiteName: suite)!)
+        directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        presenter = FakePresenter()
+        tracked = []
+        results = []
+        StubProtocol.requests = []
+        StubProtocol.handler = nil
+    }
+
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: directory)
+        super.tearDown()
+    }
+
+    private func config(
+        gating: String = "non_gated",
+        variantType: String = "paywall",
+        limit: String = "null",
+        filter: String = "null",
+        placement: String = "onboarding_end"
+    ) -> String {
+        let variant = variantType == "holdout"
+            ? #"{"id":"v1","type":"holdout","percentage":100}"#
+            : #"{"id":"v1","type":"paywall","paywallId":"pw1","percentage":100}"#
+        return """
+        {"schemaVersion":1,"campaigns":[{"id":"c1","placements":["\(placement)"],"audiences":[{
+          "id":"a1","epoch":1,"filter":\(filter),"entitlement":{"mode":"unsubscribed"},"limit":\(limit),
+          "variants":[\(variant)]}]}],
+         "paywalls":{"pw1":{"versionId":"\(version)","settings":{"gating":"\(gating)"},
+          "productSlots":[{"slot":"primary","productId":"p1","isDefault":true}]}},
+         "products":{"p1":{"name":"Pro","type":"subscription","appleProductId":"pro.month","entitlements":["pro"]}}}
+        """
+    }
+
+    private func serve(_ config: String?) {
+        let version = version
+        StubProtocol.handler = { request in
+            let path = request.url?.path ?? ""
+            if path.hasSuffix("/paywall-config") {
+                guard let config else { return (500, [:], Data()) }
+                if request.value(forHTTPHeaderField: "If-None-Match") == "\"e1\"" { return (304, [:], Data()) }
+                return (200, ["ETag": "\"e1\""], Data(config.utf8))
+            }
+            if path.contains("/paywall-content/") {
+                return (200, [:], Data(#"{"versionId":"\#(version)","paywallId":"pw1","craftData":"{}"}"#.utf8))
+            }
+            return (200, [:], Data(#"{"assignments":[]}"#.utf8))
+        }
+    }
+
+    private func makeEngine(
+        newInstall: Bool = false,
+        readyTimeoutMs: Int = 2000,
+        loadTimeoutMs: Int = 10_000,
+        configure: (inout PlacementDependencies) -> Void = { _ in }
+    ) -> PlacementEngine {
+        let session = URLSessionConfiguration.ephemeral
+        session.protocolClasses = [StubProtocol.self]
+        let http = HttpClient(
+            baseUrl: "https://api.test.com",
+            retryConfig: RetryConfig(maxRetries: 0),
+            session: URLSession(configuration: session)
+        )
+        var dependencies = PlacementDependencies(
+            api: ApiClient(httpClient: http, appKey: "pk_test"),
+            distinctId: { "user-1" },
+            track: { [weak self] name, properties, _ in
+                MainActor.assertOnMain { self?.tracked.append((name, properties)) }
+            }
+        )
+        dependencies.storage = storage
+        dependencies.contentDirectory = directory
+        dependencies.isNewInstall = { newInstall }
+        configure(&dependencies)
+        let engine = PlacementEngine(readyTimeoutMs: readyTimeoutMs, loadTimeoutMs: loadTimeoutMs)
+        engine.start(dependencies, presenter: presenter)
+        return engine
+    }
+
+    // MARK: - Network never holds the screen
+
+    /// Two campaigns: the placement and the `paywall_decline` exit offer (`pw2`).
+    private func exitOfferConfig() -> String {
+        let second = "22222222-2222-2222-2222-222222222222"
+        return """
+        {"schemaVersion":1,"campaigns":[
+          {"id":"c1","placements":["onboarding_end"],"audiences":[{"id":"a1","epoch":1,"filter":null,
+           "entitlement":{"mode":"unsubscribed"},"limit":null,
+           "variants":[{"id":"v1","type":"paywall","paywallId":"pw1","percentage":100}]}]},
+          {"id":"c2","placements":["paywall_decline","offer"],"audiences":[{"id":"a2","epoch":1,"filter":null,
+           "entitlement":{"mode":"unsubscribed"},"limit":null,
+           "variants":[{"id":"v2","type":"paywall","paywallId":"pw2","percentage":100}]}]}],
+         "paywalls":{"pw1":{"versionId":"\(version)","settings":{"gating":"non_gated"},"productSlots":[]},
+                     "pw2":{"versionId":"\(second)","settings":{"gating":"non_gated"},"productSlots":[]}},
+         "products":{}}
+        """
+    }
+
+    /// Serves `exitOfferConfig` with the content of the offer broken.
+    private func serveBrokenOffer() {
+        serve(exitOfferConfig())
+        let healthy = StubProtocol.handler
+        StubProtocol.handler = { request in
+            if request.url?.path.contains("22222222") == true { return (500, [:], Data()) }
+            return healthy?(request) ?? (500, [:], Data())
+        }
+    }
+
+    private func slow(_ fragment: String, seconds: Double) {
+        let healthy = StubProtocol.handler
+        StubProtocol.handler = { request in
+            if request.url?.path.contains(fragment) == true { Thread.sleep(forTimeInterval: seconds) }
+            return healthy?(request) ?? (500, [:], Data())
+        }
+    }
+
+    private func elapsed(_ work: () async -> Void) async -> Double {
+        let start = Date()
+        await work()
+        return Date().timeIntervalSince(start)
+    }
+
+    func testFailedExitOfferKeepsTheResultOfTheLastPaywallSeen() async {
+        serveBrokenOffer()
+        await register(makeEngine())
+
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+    }
+
+    func testFailedReplacementDoesNotCloseTheOpenPaywall() async {
+        serveBrokenOffer()
+        var dismissedByOffer = false
+        presenter.act = { [presenter] _, events in
+            events.onVisible()
+            events.onCustomPlacement("offer", [:])
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            dismissedByOffer = presenter?.dismissals ?? 0 > 0
+            return .purchased
+        }
+        await register(makeEngine())
+
+        XCTAssertFalse(dismissedByOffer)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testAbandonOfferDoesNotCoverANewPurchase() async {
+        serve(exitOfferConfig())
+        presenter.act = { [presenter] _, events in
+            events.onVisible()
+            presenter?.isBusy = true
+            events.onPurchaseProblem("offer", "pro.month")
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return .purchased
+        }
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.dismissals, 0)
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    func testCachedConfigDoesNotWaitForTheNetworkBehindTheAutomatics() async {
+        serve(config())
+        await register(makeEngine())
+        slow("/paywall-config", seconds: 3)
+        results = []
+
+        let seconds = await elapsed { await register(makeEngine()) }
+
+        XCTAssertLessThan(seconds, 1.5)
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+    }
+
+    func testSlowContentIsLoadFailedAtTheSingleDeadline() async {
+        serve(config())
+        slow("/paywall-content/", seconds: 2)
+        let engine = makeEngine(loadTimeoutMs: 300)
+
+        let seconds = await elapsed { await register(engine) }
+
+        XCTAssertLessThan(seconds, 1.5)
+        XCTAssertEqual(results, ["error:load_failed"])
+    }
+
+    func testDismissWhileLoadingCancelsTheOpening() async {
+        serve(config())
+        slow("/paywall-content/", seconds: 1)
+        let engine = makeEngine()
+        let running = Task { await register(engine) }
+        for _ in 0..<200 where !StubProtocol.paths().contains(where: { $0.contains("/paywall-content/") }) {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+
+        engine.dismiss()
+        await running.value
+
+        XCTAssertTrue(presenter.presented.isEmpty)
+        XCTAssertEqual(results, ["dismiss:declined", "feature"])
+    }
+
+    func testResetDuringARegisterWritesNothingToTheNewState() async {
+        serve(config())
+        var engine: PlacementEngine!
+        var armed = false
+        engine = makeEngine(configure: { dependencies in
+            dependencies.remoteSubscription = {
+                if await MainActor.run(body: { armed }) { await engine.clear() }
+                return nil
+            }
+        })
+        await engine.preload([])
+        armed = true
+
+        await register(engine)
+
+        XCTAssertNil(engine.runtime?.store.state.occurrences["onboarding_end"])
+        XCTAssertTrue(engine.runtime?.store.state.assignments.isEmpty ?? false)
+        XCTAssertTrue(engine.runtime?.store.state.hits.isEmpty ?? false)
+    }
+
+    func testPaidFeatureDoesNotWaitForTheSubscriptionRefresh() async {
+        serve(config(gating: "gated"))
+        presenter.act = { _, events in
+            events.onVisible()
+            return .purchased
+        }
+        let engine = makeEngine(configure: { dependencies in
+            dependencies.purchaseCompleted = { try? await Task.sleep(nanoseconds: 3_000_000_000) }
+        })
+
+        let seconds = await elapsed { await register(engine) }
+
+        XCTAssertLessThan(seconds, 1.5)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testTheInitWaitIsCountedOnceNotPerQueuedRegister() async {
+        serve(config())
+        let engine = makeEngine(readyTimeoutMs: 600, configure: { dependencies in
+            dependencies.firstSeen = {
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                return nil
+            }
+        })
+
+        let seconds = await elapsed {
+            let calls = (0..<3).map { _ in Task { await register(engine) } }
+            for call in calls { await call.value }
+        }
+
+        XCTAssertLessThan(seconds, 1.2)
+        XCTAssertEqual(results, ["error:not_ready", "error:not_ready", "error:not_ready"])
+    }
+
+    private func handler() -> PlacementHandler {
+        PlacementHandler(
+            onPresent: { [weak self] in self?.results.append("present") },
+            onDismiss: { [weak self] in self?.results.append("dismiss:\($0.rawValue)") },
+            onSkip: { [weak self] in self?.results.append("skip:\($0.rawValue)") },
+            onError: { [weak self] in self?.results.append("error:\($0.code)") }
+        )
+    }
+
+    private func register(_ engine: PlacementEngine, _ placement: String = "onboarding_end") async {
+        let call = PlacementCall(placement: placement, handler: handler(), feature: { [weak self] in
+            self?.results.append("feature")
+        })
+        await engine.register(call).value
+    }
+
+    private func triggers() -> [String] {
+        tracked.filter { $0.0 == "$paywall_trigger" }.compactMap { $0.1["result"]?.value as? String }
+    }
+
+    func testInvalidAndAutomaticNamesAreRefused() async {
+        serve(config())
+        let engine = makeEngine()
+        for name in ["Bad", "app_launch", "paywall", String(repeating: "a", count: 65)] {
+            await register(engine, name)
+        }
+        XCTAssertEqual(results, Array(repeating: "error:invalid_placement", count: 4))
+    }
+
+    func testUnknownPlacementSkipsAndRunsFeatureWithoutTrigger() async {
+        serve(config())
+        await register(makeEngine(), "other")
+        XCTAssertEqual(results, ["skip:placement_not_found", "feature"])
+        XCTAssertEqual(triggers(), [])
+    }
+
+    func testNonGatedCloseRunsFeature() async {
+        serve(config())
+        await register(makeEngine())
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+        XCTAssertEqual(triggers(), ["paywall"])
+        XCTAssertEqual(presenter.presented.first?.craftData, "{}")
+    }
+
+    func testGatedCloseDoesNotRunFeatureButPurchaseDoes() async {
+        serve(config(gating: "gated"))
+        let engine = makeEngine()
+        await register(engine)
+        XCTAssertEqual(results, ["present", "dismiss:declined"])
+
+        results = []
+        presenter.act = { _, events in
+            events.onVisible()
+            return .purchased
+        }
+        await register(engine)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testLoadFailedNeverRunsFeatureNorCountsTheLimit() async {
+        serve(config(limit: #"{"count":1,"unit":"ever"}"#))
+        let engine = makeEngine()
+        presenter.act = { _, _ in .loadFailed }
+        await register(engine)
+        await register(engine)
+        XCTAssertEqual(results, ["error:load_failed", "error:load_failed"])
+    }
+
+    func testLimitCountsWhenVisible() async {
+        serve(config(limit: #"{"count":1,"unit":"ever"}"#))
+        let engine = makeEngine()
+        await register(engine)
+        results = []
+        await register(engine)
+        XCTAssertEqual(results, ["skip:no_audience_match", "feature"])
+        XCTAssertEqual(triggers(), ["paywall", "skipped"])
+    }
+
+    func testHoldoutCountsAndSkips() async {
+        serve(config(variantType: "holdout", limit: #"{"count":1,"unit":"ever"}"#))
+        let engine = makeEngine()
+        await register(engine)
+        await register(engine)
+        XCTAssertEqual(results, ["skip:holdout", "feature", "skip:no_audience_match", "feature"])
+        XCTAssertEqual(triggers(), ["holdout", "skipped"])
+    }
+
+    func testSecondRegisterWhilePaywallOpenIsAlreadyPresented() async {
+        serve(config())
+        let engine = makeEngine()
+        let presenter = presenter!
+        presenter.act = { _, events in
+            events.onVisible()
+            return await presenter.waitForDismiss()
+        }
+        let first = engine.register(PlacementCall(placement: "onboarding_end", handler: handler()))
+        while presenter.presented.isEmpty { await Task.yield() }
+        await register(engine)
+        XCTAssertEqual(results.last, "error:already_presented")
+        engine.dismiss()
+        await first.value
+        XCTAssertEqual(triggers(), ["paywall", "error"])
+    }
+
+    func testDismissPaywallFollowsTheClosingRule() async {
+        serve(config(gating: "gated"))
+        let engine = makeEngine()
+        let presenter = presenter!
+        presenter.act = { _, events in
+            events.onVisible()
+            return await presenter.waitForDismiss()
+        }
+        let call = PlacementCall(placement: "onboarding_end", handler: handler(), feature: { [weak self] in
+            self?.results.append("feature")
+        })
+        let task = engine.register(call)
+        while presenter.presented.isEmpty { await Task.yield() }
+        engine.dismiss()
+        await task.value
+        XCTAssertEqual(results, ["present", "dismiss:declined"])
+    }
+
+    func testCachedConfigWorksOfflineAndSendsEtag() async {
+        serve(config())
+        await register(makeEngine())
+        serve(nil)
+        results = []
+        await register(makeEngine())
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+        let etags = StubProtocol.requests.compactMap { $0.value(forHTTPHeaderField: "If-None-Match") }
+        XCTAssertTrue(etags.contains("\"e1\""))
+    }
+
+    func testNoConfigIsConfigUnavailable() async {
+        serve(nil)
+        await register(makeEngine())
+        XCTAssertEqual(results, ["error:config_unavailable"])
+    }
+
+    func testPreloadFetchesNothingWhenNothingIsReachable() async {
+        serve(config(filter: #"{"field":"device.platform","operator":"is","value":"android"}"#))
+        let engine = makeEngine()
+        await engine.preload(nil)
+        XCTAssertEqual(StubProtocol.paths().filter { $0.hasSuffix("/paywall-config") }.count, 1)
+        XCTAssertEqual(StubProtocol.paths().filter { $0.contains("paywall-content") }, [])
+        XCTAssertEqual(presenter.preloaded, [])
+    }
+
+    func testPreloadTreatsParamsAsMaybe() async {
+        serve(config(filter: #"{"field":"params.x","operator":"is","value":"1"}"#))
+        await makeEngine().preload(["onboarding_end"])
+        XCTAssertTrue(presenter.preloaded.contains("pw1"))
+    }
+
+    func testAppInstallOnlyOnANewInstall() async {
+        serve(config(placement: "app_install"))
+        let old = makeEngine(newInstall: false)
+        await old.preload(nil)
+        await register(old, "other")
+        XCTAssertEqual(presenter.presented.count, 0)
+
+        storage.remove(PlacementStore.storageKey)
+        let fresh = makeEngine(newInstall: true)
+        await fresh.preload(nil)
+        while presenter.presented.isEmpty { await Task.yield() }
+        XCTAssertEqual(presenter.presented.first?.tracking.placement, "app_install")
+    }
+
+    func testAssignmentIsSyncedOnce() async {
+        serve(config())
+        let engine = makeEngine()
+        await register(engine)
+        await register(engine)
+        for _ in 0..<200 where engine.runtime?.store.state.assignments["a1"]?.synced != true {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertEqual(engine.runtime?.store.state.assignments["a1"]?.synced, true)
+        XCTAssertEqual(StubProtocol.paths().filter { $0.hasSuffix("paywall-assignments") }.count, 1)
+        await engine.clear()
+        XCTAssertEqual(engine.runtime?.store.state.assignments.count, 0)
+    }
+
+    func testPresentationResultDoesNotRecord() async {
+        serve(config())
+        let engine = makeEngine()
+        let result = await engine.presentationResult("onboarding_end", params: [:])
+        guard case .paywall(let paywallId, _, _, _) = result else { return XCTFail("\(result)") }
+        XCTAssertEqual(paywallId, "pw1")
+        XCTAssertEqual(engine.runtime?.store.state.occurrences["onboarding_end"], nil)
+        XCTAssertEqual(tracked.count, 0)
+    }
+
+    func testEntitlementsComeFromLocalAndServer() {
+        let products = [
+            "p1": ConfigProduct(name: "Pro", type: "subscription", appleProductId: "a", googleProductId: nil, entitlements: ["pro"]),
+            "p2": ConfigProduct(name: "Coins", type: "consumable", appleProductId: "c", googleProductId: nil, entitlements: []),
+        ]
+        let local = SubscriptionSnapshot.resolve(localProductIds: ["a"], remote: nil, products: products)
+        XCTAssertEqual(local, SubscriptionSnapshot(status: .active, entitlements: ["pro"]))
+        XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: ["c"], remote: nil, products: products).status, .unknown)
+        XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: ["?"], remote: nil, products: products).status, .active)
+        let none = SubscriptionStatusResponse(hasActiveSubscription: false, subscription: nil)
+        XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: [], remote: none, products: products).status, .inactive)
+    }
+}

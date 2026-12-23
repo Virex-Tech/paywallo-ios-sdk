@@ -875,8 +875,8 @@ final class WireContractTests: XCTestCase {
     // MARK: - 12. Constants match wire-contract
 
     func testConstants_defaultApiUrl() {
-        // Wire-contract: DEFAULT_API_URL = "https://panel.lucasqueiroga.shop"
-        XCTAssertEqual(PaywalloConstants.defaultApiUrl, "https://panel.lucasqueiroga.shop",
+        // Wire-contract: DEFAULT_API_URL = "https://serverjs.paywallo.com.br"
+        XCTAssertEqual(PaywalloConstants.defaultApiUrl, "https://serverjs.paywallo.com.br",
                        "DESVIO: defaultApiUrl diverge do wire-contract")
     }
 

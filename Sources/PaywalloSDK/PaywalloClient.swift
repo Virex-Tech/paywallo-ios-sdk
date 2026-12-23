@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 public final class PaywalloClient {
     public static let shared = PaywalloClient()
@@ -31,6 +34,10 @@ public final class PaywalloClient {
     private var planService: PlanService?
     private var offeringService: OfferingService?
     private var autoPreloadPlacement: String?
+    private let placementEngine = PlacementEngine()
+    private var foregroundObserver: NSObjectProtocol?
+    /// Read before this launch writes anything: tells a new install from an SDK update.
+    private var priorUse: (isNewInstall: Bool, firstSeen: Date?)?
 
     // State
     private var initTask: Task<Void, Error>?
@@ -223,6 +230,10 @@ public final class PaywalloClient {
         planService = PlanService(apiClient: api)
         offeringService = OfferingService(apiClient: api)
 
+        if priorUse == nil {
+            priorUse = await readPriorUse()
+        }
+
         // 5. Identity
         let _ = try await identityManager.initialize(debug: debug)
 
@@ -331,6 +342,9 @@ public final class PaywalloClient {
             distinctIdProvider: { [weak self] in self?.identityManager.getDistinctId() ?? "" },
             debug: debug
         )
+        eventBatcher.setDurablePost { url, body, label in
+            await api.postDurably(url: url, payload: body, label: label)
+        }
 
         // 11b. Session tracking + lifecycle
         let tracking = SessionTracking(
@@ -384,6 +398,9 @@ public final class PaywalloClient {
             distinctIdProvider: { [weak self] in self?.identityManager.getDistinctId() },
             debug: debug
         )
+        iap.onSaleSettled = { [weak self] in
+            Task { await self?.subscriptionManager.onPurchaseComplete() }
+        }
         iap.setTransactionEmitter(emitter)
         self.iapService = iap
         self.transactionEmitter = emitter
@@ -391,6 +408,11 @@ public final class PaywalloClient {
         // 13c. SKAN — BEFORE the install tracker on purpose: opening the conversion window is
         // a prerequisite for Apple to generate any postback for the installation at all.
         await setupSkan(config)
+
+        sessionManager.onSessionStart = { [weak self] in
+            guard let engine = self?.placementEngine else { return }
+            Task { @MainActor in engine.fire("session_start") }
+        }
 
         // 14. Auto start session
         if config.autoStartSession != false {
@@ -503,30 +525,19 @@ public final class PaywalloClient {
             _ = heartbeat  // Crash recovery fires in init; keep alive until done
         }
 
-        // 21. Auto preload campaign (fire-and-forget)
+        // 21. Auto preload campaign (fire-and-forget), only when the app asked for one. Init
+        // used to fetch the primary campaign and then every active one (~28k requests/15h).
         if let autoPreload = config.autoPreloadCampaign {
             autoPreloadPlacement = autoPreload
             Task { [weak self] in
                 guard let self = self else { return }
                 await self.campaignGateService?.preloadCampaign(autoPreload, distinctId: self.identityManager.getDistinctId())
             }
-        } else {
-            Task { [weak self] in
-                guard let self = self, let api = self.apiClient else { return }
-                do {
-                    guard let primary = try await api.getPrimaryCampaign(distinctId: self.identityManager.getDistinctId()) else { return }
-                    self.autoPreloadPlacement = primary.placement
-                    await self.campaignGateService?.preloadCampaign(primary.placement, distinctId: self.identityManager.getDistinctId())
-                } catch { /* best effort */ }
-            }
         }
 
-        // 22. Batch preload all active campaign placements (fire-and-forget)
-        // Mirrors RN startBatchPreload() called after setupAutoPreload.
-        Task { [weak self] in
-            guard let self = self else { return }
-            await self.campaignGateService?.preloadAllActive(distinctId: self.identityManager.getDistinctId())
-        }
+        // 22. Paywalls v2. The engine boots in the background: init never waits for it. Last,
+        // so the heartbeat crash recovery above runs before any new paywall writes its own.
+        await startPlacements(api: api, iap: iap)
     }
 
     // MARK: - Ready
@@ -624,6 +635,7 @@ public final class PaywalloClient {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
         await identityManager.deleteUserData()
+        await placementEngine.clear()
     }
 
     /// The deferred deep link resolved by the attribution match, when the user came from an
@@ -1115,6 +1127,140 @@ public final class PaywalloClient {
 
     public func handleDeepLink(_ url: URL) async {
         await deepLinkCapture?.handleUrl(url)
+        await placementEngine.fire("deepLink_open", params: ["url": .string(url.absoluteString)])
+    }
+
+    // MARK: - Placements (paywalls v2)
+
+    /// Decides on the device which paywall, if any, `placement` shows. `feature` runs when
+    /// nothing is shown for a good reason and when the paywall closes (gated paywalls only
+    /// after a purchase, restore or active subscription). It never runs on error.
+    public func register(
+        placement: String,
+        params: [String: Any]? = nil,
+        handler: PlacementHandler? = nil,
+        feature: (() -> Void)? = nil
+    ) {
+        let call = PlacementCall(
+            placement: placement,
+            params: (params ?? [:]).mapValues { JSONValue(any: $0) },
+            handler: handler,
+            feature: feature
+        )
+        let engine = placementEngine
+        Task { @MainActor in _ = engine.register(call) }
+    }
+
+    /// What `register` would do now, without recording or showing anything.
+    public func getPresentationResult(_ placement: String, params: [String: Any]? = nil) async -> PaywalloPresentationResult {
+        let values = (params ?? [:]).mapValues { JSONValue(any: $0) }
+        return await placementEngine.presentationResult(placement, params: values)
+    }
+
+    /// Downloads what the given placements (all of them when `nil`) may show.
+    public func preloadPlacements(_ placements: [String]? = nil) async {
+        await placementEngine.preload(placements)
+    }
+
+    /// Closes the open v2 paywall by the closing rule, without any exit offer.
+    public func dismissPaywall() {
+        let engine = placementEngine
+        Task { @MainActor in engine.dismiss() }
+    }
+
+    /// Any mark the SDK left on this device (Keychain survives a reinstall).
+    private func readPriorUse() async -> (isNewInstall: Bool, firstSeen: Date?) {
+        let storage = SecureStorage.shared
+        let firstSeen = await storage.get(PaywalloConstants.firstSeenKey)
+        var used = firstSeen != nil
+        for key in [
+            PaywalloConstants.anonIdKey, PaywalloConstants.legacyAnonIdKey,
+            PaywalloConstants.distinctIdKey, PaywalloConstants.legacyDistinctIdKey,
+            PaywalloConstants.installTrackedKey,
+        ] where !used {
+            used = await storage.get(key) != nil
+        }
+        for key in [
+            PaywalloConstants.appInstalledSentKey, PaywalloConstants.legacyInstallTrackedKey,
+            PaywalloConstants.anonIdFallbackKey, PaywalloConstants.legacyAnonIdCurrentKey,
+        ] where !used {
+            used = storage.nativeStorage.get(key) != nil
+        }
+        return (!used, firstSeen.flatMap { ISO8601DateFormatter().date(from: $0) })
+    }
+
+    private func startPlacements(api: ApiClient, iap: IAPService) async {
+        let prior = priorUse
+        var dependencies = PlacementDependencies(
+            api: api,
+            distinctId: { [weak self] in self?.identityManager.getDistinctId() ?? "" },
+            track: { [weak self] name, properties, priority in
+                self?.eventBatcher.enqueue(name: name, properties: properties, priority: priority)
+            }
+        )
+        dependencies.userProperties = { [weak self] in self?.identityManager.getProperties() ?? [:] }
+        dependencies.email = { [weak self] in self?.identityManager.getEmail() }
+        dependencies.attribution = { [weak self] in self?.attributionTracker.get() }
+        dependencies.deepLinkCampaign = { DeferredDeepLinkStore.shared.get()?.campaign }
+        dependencies.updateProperties = { [weak self] in await self?.identityManager.updateProperties($0) }
+        dependencies.localProductIds = {
+            guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
+            return await StoreKitManager.shared.getActiveEntitlements().map { $0.transaction.productID }
+        }
+        dependencies.remoteSubscription = { [weak self] in await self?.subscriptionManager.statusIfKnown() }
+        dependencies.purchaseCompleted = { [weak self] in await self?.subscriptionManager.onPurchaseComplete() }
+        dependencies.firstSeen = { prior?.firstSeen }
+        dependencies.isNewInstall = { prior?.isNewInstall ?? false }
+
+        #if canImport(UIKit) && canImport(WebKit)
+        let presentation = PresentationDependencies(
+            loadStoreProducts: { await iap.loadStoreProducts(productIds: $0) },
+            purchase: { [weak self] storeId, paywallId, variantId in
+                let result = await iap.purchase(
+                    productId: storeId,
+                    distinctId: self?.identityManager.getDistinctId(),
+                    paywallId: paywallId,
+                    variantId: variantId
+                )
+                if result.success { return .purchased }
+                if result.pending { return .pending }
+                return result.error?.userCancelled == true ? .cancelled : .failed
+            },
+            restore: { [weak self] in
+                let distinctId = self?.identityManager.getDistinctId()
+                if await !iap.restore(distinctId: distinctId).isEmpty { return true }
+                // Nothing local: ask the App Store (may prompt for the password) and retry.
+                _ = try? await self?.subscriptionManager.restorePurchases()
+                return await !iap.restore(distinctId: distinctId).isEmpty
+            },
+            onPurchaseApproved: { iap.onPurchaseApproved($0) },
+            track: { [weak self] name, properties in
+                self?.eventBatcher.enqueue(name: name, properties: properties, priority: .critical)
+            },
+            requestPermission: { [weak self] permission in
+                guard permission == "notification" || permission == "notifications",
+                      let manager = self?.notificationsManager else { return "unsupported" }
+                return await manager.requestPushPermission().rawValue
+            },
+            language: { (Localization.shared.getCurrentLanguage(), Localization.defaultLanguage) }
+        )
+        let webURL: () -> String? = { [weak api] in api?.getWebUrl() }
+        await MainActor.run { [placementEngine, dependencies] in
+            placementEngine.start(dependencies, presenter: PlacementPresenter(webURL: webURL, dependencies: presentation))
+        }
+        if foregroundObserver == nil {
+            let engine = placementEngine
+            foregroundObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+            ) { _ in
+                Task { @MainActor in engine.foreground() }
+            }
+        }
+        #else
+        await MainActor.run { [placementEngine, dependencies] in
+            placementEngine.start(dependencies, presenter: nil)
+        }
+        #endif
     }
 
     // MARK: - Emergency Paywall (internal)
@@ -1141,6 +1287,7 @@ public final class PaywalloClient {
         await notificationsManager?.invalidateLocalToken()
         // Update subscription manager to new distinct ID.
         subscriptionManager.setUserId(identityManager.getDistinctId())
+        await placementEngine.clear()
     }
 
     /// Hard reset: tears down every subsystem and resets to pre-init state.
@@ -1165,6 +1312,13 @@ public final class PaywalloClient {
         notificationsManager?.destroy()
         notificationsManager = nil
         deepLinkCapture = nil
+
+        await placementEngine.stop()
+        if let foregroundObserver {
+            NotificationCenter.default.removeObserver(foregroundObserver)
+            self.foregroundObserver = nil
+        }
+        priorUse = nil
 
         networkRecoveryCleanup?()
         networkRecoveryCleanup = nil

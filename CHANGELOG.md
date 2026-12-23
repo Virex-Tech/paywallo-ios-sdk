@@ -9,6 +9,34 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
+## [Não lançado]
+
+### Precisa agir?
+
+**Talvez, em quatro pontos.**
+
+1. **Fim do preload automático.** O `initialize` não busca mais a campanha principal nem
+   todas as ativas. Quem depende disso passa `autoPreloadCampaign` ou chama
+   `preloadCampaign`/`preloadPlacements`.
+2. **URL padrão da API** passou a ser `https://serverjs.paywallo.com.br`.
+3. **Fim da validação de compra no servidor.** A transação verificada pelo StoreKit 2 vira o
+   evento `transaction`; validações antigas presas na fila são convertidas na abertura.
+4. **Compra pendente** (Ask to Buy) devolve `success: false`, `pending: true` e `error: nil`.
+
+### Adicionado
+
+- Paywalls v2: `register`, `getPresentationResult` (`PaywalloPresentationResult`),
+  `preloadPlacements` e `dismissPaywall`.
+- `price_source: "store"` no evento `transaction` quando o valor e a moeda vêm da própria
+  transação do StoreKit.
+
+### Corrigido
+
+- Transação só é finalizada com o evento gravado em disco; o evento de transação não é
+  descartado por erro 4xx/5xx nem expulso da fila.
+- Compra pendente não é esquecida por um novo toque cancelado; a venda vai para o usuário
+  que iniciou a compra, e renovações levam valor e moeda.
+
 ## [2.11.0] - 2026-12-21
 
 ### Adicionado

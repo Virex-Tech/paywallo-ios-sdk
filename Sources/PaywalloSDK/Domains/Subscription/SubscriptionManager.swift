@@ -93,6 +93,18 @@ public final class SubscriptionManager: @unchecked Sendable {
         }
     }
 
+    /// Fresh cache or server; `nil` when unknown, so an error is never read as "inactive".
+    func statusIfKnown() async -> SubscriptionStatusResponse? {
+        guard config != nil else { return nil }
+        if let cached = await cache.get(cacheKey), !cached.isStale {
+            return cached.data
+        }
+        guard let status = try? await fetchSubscriptionStatus() else { return nil }
+        await cache.set(cacheKey, data: status)
+        notifyListeners(status)
+        return status
+    }
+
     public func restorePurchases() async throws -> SubscriptionStatusResponse {
         guard config != nil else {
             throw SessionError(code: SessionErrorCode.notInitialized, message: "SubscriptionManager not initialized")
@@ -136,9 +148,13 @@ public final class SubscriptionManager: @unchecked Sendable {
         print("[Paywallo:Subscription] \(message)")
     }
 
+    /// Drops the cached status. The server may not know the purchase yet, so an "inactive"
+    /// answer right after it is not cached.
     public func onPurchaseComplete() async {
         await cache.invalidate(cacheKey)
-        _ = await getSubscriptionStatus(forceRefresh: true)
+        guard let status = try? await fetchSubscriptionStatus(), status.hasActiveSubscription else { return }
+        await cache.set(cacheKey, data: status)
+        notifyListeners(status)
     }
 
     @discardableResult

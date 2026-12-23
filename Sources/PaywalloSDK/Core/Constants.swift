@@ -6,7 +6,7 @@ public enum PaywalloConstants {
     public static let sdkPlatform = "ios"
 
     // MARK: - API
-    public static let defaultApiUrl = "https://panel.lucasqueiroga.shop"
+    public static let defaultApiUrl = "https://serverjs.paywallo.com.br"
     public static let defaultWebUrl = "https://paywallo.com.br"
     public static let defaultTimeout: TimeInterval = 30
     public static let httpClientTimeout: TimeInterval = 10
@@ -145,6 +145,11 @@ public enum PaywalloConstants {
 
     // MARK: - PendingRetry (durable retry for critical events)
     public static let pendingRetryMaxItems = 50
+    /// Transaction events have their own room and are never evicted nor given up on. Full
+    /// means "not recorded": the transaction stays unfinished and StoreKit redelivers it.
+    public static let pendingRetryMaxDurableItems = 200
+    /// Retry interval of a transaction event once the short delays are spent.
+    public static let pendingRetryDurableDelayMs = 3_600_000
     /// Exactly two re-attempts: 1min, then 5min. Exhausted → dropped from disk.
     public static let pendingRetryDelaysMs: [Int] = [60_000, 300_000]
     public static let pendingRetryProcessIntervalMs = 30_000

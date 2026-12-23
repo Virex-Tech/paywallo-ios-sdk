@@ -8,9 +8,28 @@ public protocol EventBatcherProtocol: AnyObject {
     func enqueue(name: String, properties: [String: AnyCodable], priority: EventPriority, timestamp: TimeInterval?)
     func flush() async
     func dispose()
+    /// Transaction events. `true` only once the event is safe (on disk or delivered).
+    func trackDurably(
+        name: String,
+        properties: [String: AnyCodable],
+        timestamp: TimeInterval?,
+        distinctId: String,
+        eventId: String
+    ) async -> Bool
 }
 
 public extension EventBatcherProtocol {
+    func trackDurably(
+        name: String,
+        properties: [String: AnyCodable],
+        timestamp: TimeInterval?,
+        distinctId: String,
+        eventId: String
+    ) async -> Bool {
+        await track(name: name, properties: properties, priority: .critical, timestamp: timestamp)
+        return true
+    }
+
     /// Conformers that deliver synchronously (test spies, forwarding decorators) have nothing
     /// to await.
     func track(name: String, properties: [String: AnyCodable], priority: EventPriority, timestamp: TimeInterval?) async {
@@ -61,6 +80,7 @@ open class EventBatcher: EventBatcherProtocol {
     private var normalQueue: [BatchEvent] = []
     private var flushTask: Task<Void, Never>?
     private var post: EventPostFn?
+    private var durablePost: ((String, Data, String) async -> Bool)?
     private var contextProvider: (() -> IngestContext)?
     private var distinctIdProvider: (() -> String)?
     private var observer: EventObserver?
@@ -79,10 +99,48 @@ open class EventBatcher: EventBatcherProtocol {
         debug: Bool = false
     ) {
         self.post = post
+        self.durablePost = nil
         self.contextProvider = contextProvider
         self.distinctIdProvider = distinctIdProvider
         self.debug = debug
         self.disposed = false  // Reset so enqueue works after fullReset + re-init
+    }
+
+    /// Write-ahead-only delivery of transaction events. Without it `post` is awaited.
+    func setDurablePost(_ post: @escaping (String, Data, String) async -> Bool) {
+        durablePost = post
+    }
+
+    open func trackDurably(
+        name: String,
+        properties: [String: AnyCodable],
+        timestamp: TimeInterval?,
+        distinctId: String,
+        eventId: String
+    ) async -> Bool {
+        guard !isDisposed(), let post else { return false }
+        observer?(name, properties)
+
+        var props = properties
+        props["platform"] = AnyCodable(PaywalloConstants.sdkPlatform)
+        var context = contextProvider?() ?? IngestContext()
+        // The buyer, who may no longer be the current user.
+        if !distinctId.isEmpty { context.distinctId = distinctId }
+        var input = EventInput(
+            family: EventFamilies.detectFamily(name),
+            name: name,
+            payload: props,
+            timestamp: timestamp ?? Date().timeIntervalSince1970 * 1000,
+            distinctId: distinctId
+        )
+        input.eventId = eventId
+        let envelope = V2EnvelopeBuilder.build(events: [input], providerContext: context, debug: debug)
+        guard let body = try? JSONEncoder().encode(envelope) else { return false }
+
+        let label = "event_critical:\(name)"
+        if let durablePost { return await durablePost(Self.v2BatchEndpoint, body, label) }
+        await post(Self.v2BatchEndpoint, body, label, .critical)
+        return true
     }
 
     /// Funnel milestones (SKAN). Called synchronously and guarded — the observer must never

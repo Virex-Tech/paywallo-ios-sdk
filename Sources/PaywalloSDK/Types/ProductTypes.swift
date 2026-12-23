@@ -92,11 +92,14 @@ public struct PurchaseResult: Sendable {
     public let success: Bool
     public var purchase: Purchase?
     public var error: PurchaseError?
+    /// Waiting for approval (Ask to Buy): neither a success nor an error.
+    public var pending: Bool
 
-    public init(success: Bool, purchase: Purchase? = nil, error: PurchaseError? = nil) {
+    public init(success: Bool, purchase: Purchase? = nil, error: PurchaseError? = nil, pending: Bool = false) {
         self.success = success
         self.purchase = purchase
         self.error = error
+        self.pending = pending
     }
 }
 

@@ -254,6 +254,30 @@ public func postWithQueue(
     }
 }
 
+/// Transaction events: `true` once the request is on disk, so the caller may finish the
+/// store transaction. Delivery goes on in the background and is retried until it succeeds.
+func postDurably(deps: QueueDeps, queue: PendingRetry, url: String, payload: Data, label: String) async -> Bool {
+    let headers = ["X-App-Key": deps.getAppKey()]
+    guard let id = await queue.reserve(url: url, body: payload, headers: headers, durable: true) else { return false }
+    Task {
+        let outcome = await runWithRetryPolicy(deps: deps, url: url, payload: payload, label: label, isCritical: true)
+        if case .response(let response) = outcome {
+            if isSuccess(response) {
+                await queue.remove(id)
+                return
+            }
+            if isPermanentClientError(response) {
+                deps.onError?(ClientError(
+                    code: ClientErrorCode.eventDeliveryFailed,
+                    message: "\"\(label)\" rejected (status \(statusLabel(response))), kept for retry"
+                ))
+            }
+        }
+        await queue.markFailed(id)
+    }
+    return true
+}
+
 /// One-shot erasure of the three storage keys the deleted OfflineQueue left behind. Without
 /// it every device that ever ran ≤2.6.x keeps an orphan queue on disk forever — including
 /// event bodies that will never be delivered.

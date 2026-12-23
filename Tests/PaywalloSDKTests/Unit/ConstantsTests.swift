@@ -12,7 +12,7 @@ final class ConstantsTests: XCTestCase {
     }
 
     func testDefaultApiUrl() {
-        XCTAssertEqual(PaywalloConstants.defaultApiUrl, "https://panel.lucasqueiroga.shop")
+        XCTAssertEqual(PaywalloConstants.defaultApiUrl, "https://serverjs.paywallo.com.br")
         XCTAssertTrue(PaywalloConstants.defaultApiUrl.hasPrefix("https://"))
     }
 

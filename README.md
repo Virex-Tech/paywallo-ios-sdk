@@ -30,11 +30,30 @@ import PaywalloSDK
 ## Recursos
 
 - **Paywalls & campanhas** — apresentação, preload e placements
-- **Assinaturas & IAP** — compra, validação server-side, restore, status
+- **Assinaturas & IAP** — compra verificada pelo StoreKit 2 (sem validação no servidor), restore, status
 - **Analytics** — 7 famílias de eventos canônicas; evento posta direto, com retry durável só para os críticos
 - **Atribuição** — deferred match com retry, SKAdNetwork, bridges Meta/Superwall
 - **Identidade** — identify, install tracking com classificação, LGPD/GDPR erase
 - **Onboarding**, **sessão/lifecycle** e **push notifications (APNs)**
+
+## Paywalls v2 (placements)
+
+```swift
+Paywallo.shared.register(placement: "onboarding_end", feature: { startPremiumFlow() })
+```
+
+O SDK decide no aparelho qual paywall mostrar. `getPresentationResult`, `preloadPlacements`
+e `dismissPaywall` completam a API. O SDK não faz mais preload automático de campanhas no
+`initialize`: peça com `autoPreloadCampaign` (paywalls v1) ou `preloadPlacements` (v2).
+
+## Compras
+
+A transação verificada pelo StoreKit 2 é a prova da venda: não há validação no servidor. A
+transação só é finalizada depois que o evento está gravado em disco (até 200 pendentes; além
+disso ela fica aberta e a App Store a reentrega). Ask to Buy devolve
+`PurchaseResult(pending: true)`, sem `error`.
+
+A URL padrão da API é `https://serverjs.paywallo.com.br`.
 
 ## App Tracking Transparency
 

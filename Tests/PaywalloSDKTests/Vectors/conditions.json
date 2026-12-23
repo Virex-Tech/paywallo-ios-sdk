@@ -1,0 +1,1709 @@
+{
+	"now": "2026-12-23T12:00:00Z",
+	"cases": [
+		{
+			"name": "filtro nulo",
+			"condition": null,
+			"context": {},
+			"expected": true
+		},
+		{
+			"name": "AND vazio",
+			"condition": {
+				"op": "AND",
+				"conditions": []
+			},
+			"context": {},
+			"expected": true
+		},
+		{
+			"name": "OR vazio",
+			"condition": {
+				"op": "OR",
+				"conditions": []
+			},
+			"context": {},
+			"expected": true
+		},
+		{
+			"name": "is texto",
+			"condition": {
+				"field": "user.plan",
+				"operator": "is",
+				"value": "free"
+			},
+			"context": {
+				"user": {
+					"plan": "free"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "is diferencia maiúsculas",
+			"condition": {
+				"field": "user.plan",
+				"operator": "is",
+				"value": "Free"
+			},
+			"context": {
+				"user": {
+					"plan": "free"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is composto x decomposto",
+			"condition": {
+				"field": "user.n",
+				"operator": "is",
+				"value": "é"
+			},
+			"context": {
+				"user": {
+					"n": "é"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is número x texto numérico",
+			"condition": {
+				"field": "user.age",
+				"operator": "is",
+				"value": "18"
+			},
+			"context": {
+				"user": {
+					"age": 18
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "is 1.0 x 1",
+			"condition": {
+				"field": "user.age",
+				"operator": "is",
+				"value": "1.0"
+			},
+			"context": {
+				"user": {
+					"age": 1
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "is texto x texto não vira número",
+			"condition": {
+				"field": "user.zip",
+				"operator": "is",
+				"value": "1"
+			},
+			"context": {
+				"user": {
+					"zip": "01"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is hexadecimal não é número",
+			"condition": {
+				"field": "user.age",
+				"operator": "is",
+				"value": "0x10"
+			},
+			"context": {
+				"user": {
+					"age": 16
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is com espaço não é número",
+			"condition": {
+				"field": "user.age",
+				"operator": "is",
+				"value": " 1"
+			},
+			"context": {
+				"user": {
+					"age": 1
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is expoente não é número",
+			"condition": {
+				"field": "user.age",
+				"operator": "is",
+				"value": "1e2"
+			},
+			"context": {
+				"user": {
+					"age": 100
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is booleano",
+			"condition": {
+				"field": "user.vip",
+				"operator": "is",
+				"value": true
+			},
+			"context": {
+				"user": {
+					"vip": true
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "is booleano x texto",
+			"condition": {
+				"field": "user.vip",
+				"operator": "is",
+				"value": "true"
+			},
+			"context": {
+				"user": {
+					"vip": true
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "is booleano x 1",
+			"condition": {
+				"field": "user.vip",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {
+				"user": {
+					"vip": true
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is 0 x false",
+			"condition": {
+				"field": "user.n",
+				"operator": "is",
+				"value": false
+			},
+			"context": {
+				"user": {
+					"n": 0
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is ausente",
+			"condition": {
+				"field": "user.x",
+				"operator": "is",
+				"value": "a"
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "is null",
+			"condition": {
+				"field": "user.x",
+				"operator": "is",
+				"value": "a"
+			},
+			"context": {
+				"user": {
+					"x": null
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "is_not ausente",
+			"condition": {
+				"field": "user.x",
+				"operator": "is_not",
+				"value": "a"
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": true
+		},
+		{
+			"name": "is_not igual",
+			"condition": {
+				"field": "user.x",
+				"operator": "is_not",
+				"value": "a"
+			},
+			"context": {
+				"user": {
+					"x": "a"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "exists",
+			"condition": {
+				"field": "user.x",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {
+					"x": ""
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "exists null",
+			"condition": {
+				"field": "user.x",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {
+					"x": null
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "not_exists",
+			"condition": {
+				"field": "user.x",
+				"operator": "not_exists",
+				"value": null
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": true
+		},
+		{
+			"name": "exists zero",
+			"condition": {
+				"field": "user.x",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {
+					"x": 0
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "contains texto",
+			"condition": {
+				"field": "user.email",
+				"operator": "contains",
+				"value": "@acme"
+			},
+			"context": {
+				"user": {
+					"email": "a@acme.com"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "contains diferencia maiúsculas",
+			"condition": {
+				"field": "user.email",
+				"operator": "contains",
+				"value": "ACME"
+			},
+			"context": {
+				"user": {
+					"email": "a@acme.com"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "contains lista",
+			"condition": {
+				"field": "user.tags",
+				"operator": "contains",
+				"value": "b"
+			},
+			"context": {
+				"user": {
+					"tags": ["a", "b"]
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "contains lista numérica",
+			"condition": {
+				"field": "user.tags",
+				"operator": "contains",
+				"value": "2"
+			},
+			"context": {
+				"user": {
+					"tags": [1, 2]
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "contains lista não faz substring",
+			"condition": {
+				"field": "user.tags",
+				"operator": "contains",
+				"value": "a"
+			},
+			"context": {
+				"user": {
+					"tags": ["abc"]
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "not_contains ausente",
+			"condition": {
+				"field": "user.tags",
+				"operator": "not_contains",
+				"value": "a"
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": true
+		},
+		{
+			"name": "starts_with",
+			"condition": {
+				"field": "user.id",
+				"operator": "starts_with",
+				"value": "abc"
+			},
+			"context": {
+				"user": {
+					"id": "abcdef"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "ends_with",
+			"condition": {
+				"field": "user.id",
+				"operator": "ends_with",
+				"value": "def"
+			},
+			"context": {
+				"user": {
+					"id": "abcdef"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "starts_with ausente",
+			"condition": {
+				"field": "user.x",
+				"operator": "starts_with",
+				"value": ""
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "in",
+			"condition": {
+				"field": "device.country",
+				"operator": "in",
+				"value": ["BR", "PT"]
+			},
+			"context": {
+				"device": {
+					"country": "BR"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "in vazio",
+			"condition": {
+				"field": "device.country",
+				"operator": "in",
+				"value": []
+			},
+			"context": {
+				"device": {
+					"country": "BR"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "in numérico",
+			"condition": {
+				"field": "user.age",
+				"operator": "in",
+				"value": ["17", "18"]
+			},
+			"context": {
+				"user": {
+					"age": 18
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "not_in ausente",
+			"condition": {
+				"field": "device.country",
+				"operator": "not_in",
+				"value": ["BR"]
+			},
+			"context": {
+				"device": {}
+			},
+			"expected": true
+		},
+		{
+			"name": "not_in",
+			"condition": {
+				"field": "device.country",
+				"operator": "not_in",
+				"value": ["BR"]
+			},
+			"context": {
+				"device": {
+					"country": "BR"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "in sem lista",
+			"condition": {
+				"field": "device.country",
+				"operator": "in",
+				"value": "BR"
+			},
+			"context": {
+				"device": {
+					"country": "BR"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "gt",
+			"condition": {
+				"field": "user.age",
+				"operator": "gt",
+				"value": 17
+			},
+			"context": {
+				"user": {
+					"age": 18
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "gt igual",
+			"condition": {
+				"field": "user.age",
+				"operator": "gt",
+				"value": 18
+			},
+			"context": {
+				"user": {
+					"age": 18
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "gte texto numérico",
+			"condition": {
+				"field": "user.age",
+				"operator": "gte",
+				"value": "18"
+			},
+			"context": {
+				"user": {
+					"age": "18"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "lt negativo decimal",
+			"condition": {
+				"field": "user.n",
+				"operator": "lt",
+				"value": 0
+			},
+			"context": {
+				"user": {
+					"n": "-0.5"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "lte não numérico",
+			"condition": {
+				"field": "user.n",
+				"operator": "lte",
+				"value": 5
+			},
+			"context": {
+				"user": {
+					"n": "abc"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "gt ausente",
+			"condition": {
+				"field": "user.n",
+				"operator": "gt",
+				"value": 0
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "gt booleano",
+			"condition": {
+				"field": "user.n",
+				"operator": "gt",
+				"value": 0
+			},
+			"context": {
+				"user": {
+					"n": true
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "versão 3.10 > 3.9",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "gt",
+				"value": "3.9"
+			},
+			"context": {
+				"device": {
+					"appVersion": "3.10"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "versão 3.9.0 = 3.9",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "gt",
+				"value": "3.9"
+			},
+			"context": {
+				"device": {
+					"appVersion": "3.9.0"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "versão 3.9.0 >= 3.9",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "gte",
+				"value": "3.9"
+			},
+			"context": {
+				"device": {
+					"appVersion": "3.9.0"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "versão ignora -beta",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "gte",
+				"value": "2.0.0"
+			},
+			"context": {
+				"device": {
+					"appVersion": "2.0.0-beta.1"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "versão ignora +build",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "lte",
+				"value": "2.0"
+			},
+			"context": {
+				"device": {
+					"appVersion": "2.0.0+99"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "versão inválida",
+			"condition": {
+				"field": "device.appVersion",
+				"operator": "gt",
+				"value": "1.0"
+			},
+			"context": {
+				"device": {
+					"appVersion": "abc"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "versão numérica no filtro",
+			"condition": {
+				"field": "device.osVersion",
+				"operator": "gte",
+				"value": 17
+			},
+			"context": {
+				"device": {
+					"osVersion": "17.2"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "data com Z",
+			"condition": {
+				"field": "user.trialEnd",
+				"operator": "gt",
+				"value": "2026-12-01T00:00:00Z"
+			},
+			"context": {
+				"user": {
+					"trialEnd": "2026-12-10T00:00:00Z"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "data com milissegundos",
+			"condition": {
+				"field": "user.trialEnd",
+				"operator": "gt",
+				"value": "2026-12-10T00:00:00Z"
+			},
+			"context": {
+				"user": {
+					"trialEnd": "2026-12-10T00:00:00.500Z"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "data com deslocamento",
+			"condition": {
+				"field": "user.trialEnd",
+				"operator": "lte",
+				"value": "2026-12-10T03:00:00Z"
+			},
+			"context": {
+				"user": {
+					"trialEnd": "2026-12-10T00:00:00-03:00"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "data sem fuso não compara",
+			"condition": {
+				"field": "user.trialEnd",
+				"operator": "gt",
+				"value": "2026-12-01T00:00:00"
+			},
+			"context": {
+				"user": {
+					"trialEnd": "2026-12-10T00:00:00"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "params",
+			"condition": {
+				"field": "params.source",
+				"operator": "is",
+				"value": "home"
+			},
+			"context": {
+				"params": {
+					"source": "home"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "event.name",
+			"condition": {
+				"field": "event.name",
+				"operator": "is",
+				"value": "app_launch"
+			},
+			"context": {
+				"event": {
+					"name": "app_launch"
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "chave com ponto lê aninhado",
+			"condition": {
+				"field": "params.a.b",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {
+				"params": {
+					"a": {
+						"b": 1
+					}
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "__proto__",
+			"condition": {
+				"field": "user.__proto__",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "constructor",
+			"condition": {
+				"field": "user.constructor",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "toString herdado",
+			"condition": {
+				"field": "user.toString",
+				"operator": "exists",
+				"value": null
+			},
+			"context": {
+				"user": {}
+			},
+			"expected": false
+		},
+		{
+			"name": "escopo desconhecido",
+			"condition": {
+				"field": "app.x",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {
+				"app": {
+					"x": 1
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "operador desconhecido",
+			"condition": {
+				"field": "user.x",
+				"operator": "matches",
+				"value": ".*"
+			},
+			"context": {
+				"user": {
+					"x": "a"
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "formato desconhecido",
+			"condition": {
+				"foo": 1
+			},
+			"context": {},
+			"expected": false
+		},
+		{
+			"name": "op desconhecido",
+			"condition": {
+				"op": "NOT",
+				"conditions": []
+			},
+			"context": {},
+			"expected": false
+		},
+		{
+			"name": "AND",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.b",
+						"operator": "is",
+						"value": 2
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1,
+					"b": 3
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "OR",
+			"condition": {
+				"op": "OR",
+				"conditions": [
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.b",
+						"operator": "is",
+						"value": 2
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1,
+					"b": 3
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "grupo aninhado",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"op": "OR",
+						"conditions": [
+							{
+								"field": "user.b",
+								"operator": "is",
+								"value": 9
+							},
+							{
+								"field": "user.b",
+								"operator": "is",
+								"value": 3
+							}
+						]
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1,
+					"b": 3
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "profundidade 5",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"op": "AND",
+						"conditions": [
+							{
+								"op": "AND",
+								"conditions": [
+									{
+										"op": "AND",
+										"conditions": [
+											{
+												"field": "user.a",
+												"operator": "is",
+												"value": 1
+											}
+										]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "profundidade 6",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"op": "AND",
+						"conditions": [
+							{
+								"op": "AND",
+								"conditions": [
+									{
+										"op": "AND",
+										"conditions": [
+											{
+												"op": "AND",
+												"conditions": [
+													{
+														"field": "user.a",
+														"operator": "is",
+														"value": 1
+													}
+												]
+											}
+										]
+									}
+								]
+							}
+						]
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "50 folhas",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1
+				}
+			},
+			"expected": true
+		},
+		{
+			"name": "51 folhas",
+			"condition": {
+				"op": "AND",
+				"conditions": [
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					},
+					{
+						"field": "user.a",
+						"operator": "is",
+						"value": 1
+					}
+				]
+			},
+			"context": {
+				"user": {
+					"a": 1
+				}
+			},
+			"expected": false
+		},
+		{
+			"name": "ocorrências na hora",
+			"condition": {
+				"event": "app_launch",
+				"window": "hour",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "ocorrências no dia",
+			"condition": {
+				"event": "app_launch",
+				"window": "day",
+				"operator": "gte",
+				"value": 2
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "ocorrências no mês",
+			"condition": {
+				"event": "app_launch",
+				"window": "month",
+				"operator": "is",
+				"value": 2
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "ocorrências desde a instalação",
+			"condition": {
+				"event": "app_launch",
+				"window": "install",
+				"operator": "is",
+				"value": 3
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "evento nunca ocorrido = 0",
+			"condition": {
+				"event": "nunca",
+				"window": "install",
+				"operator": "is",
+				"value": 0
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "minutos desde",
+			"condition": {
+				"field": "device.minutesSince_app_launch",
+				"operator": "is",
+				"value": 20
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		},
+		{
+			"name": "horas desde arredonda para baixo",
+			"condition": {
+				"field": "device.hoursSince_x",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"x": ["2026-12-23T10:01:00Z"]
+			}
+		},
+		{
+			"name": "dias desde",
+			"condition": {
+				"field": "device.daysSince_x",
+				"operator": "is",
+				"value": 1
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"x": ["2026-12-21T12:00:01Z"]
+			}
+		},
+		{
+			"name": "tempo desde, nunca",
+			"condition": {
+				"field": "device.daysSince_nunca",
+				"operator": "not_exists",
+				"value": null
+			},
+			"context": {},
+			"expected": true,
+			"occurrences": {
+				"app_launch": ["2026-12-23T11:40:00Z", "2026-12-22T13:30:00Z", "2026-11-01T00:00:00Z"]
+			}
+		}
+	]
+}

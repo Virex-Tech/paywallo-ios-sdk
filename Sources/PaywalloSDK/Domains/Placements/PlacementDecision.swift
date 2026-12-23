@@ -1,0 +1,118 @@
+import Foundation
+
+struct SubscriptionSnapshot: Equatable {
+    enum Status: String {
+        case active, inactive, unknown
+    }
+
+    var status: Status = .unknown
+    var entitlements: Set<String> = []
+
+    /// Active entitlements = products of the local transactions ∪ the server's product,
+    /// mapped by `products[].entitlements` (CONTRATO §4).
+    static func resolve(
+        localProductIds: [String],
+        remote: SubscriptionStatusResponse?,
+        products: [String: ConfigProduct],
+        now: Date = Date()
+    ) -> SubscriptionSnapshot {
+        let expiry = remote?.subscription?.expiresAt.flatMap { Comparison.isoTime(.string($0)) }
+        let expired = expiry.map { $0 < now.timeIntervalSince1970 * 1000 } ?? false
+        let remoteActive = (remote?.hasActiveSubscription ?? false) && !expired
+
+        var ids = Set(localProductIds)
+        if remoteActive, let id = remote?.subscription?.productId { ids.insert(id) }
+
+        var snapshot = SubscriptionSnapshot()
+        var subscriber = remoteActive
+        for id in ids {
+            let product = products.values.first { $0.appleProductId == id }
+                // The other store's id only matters for a purchase reported by the server.
+                ?? products.values.first { $0.googleProductId == id }
+            let entitlements = product?.entitlements ?? []
+            snapshot.entitlements.formUnion(entitlements)
+            // An unmapped product counts as a subscriber; a plain consumable does not.
+            if product?.type != "consumable" || !entitlements.isEmpty { subscriber = true }
+        }
+        snapshot.status = subscriber ? .active : (remote != nil ? .inactive : .unknown)
+        return snapshot
+    }
+}
+
+struct PlacementMatch {
+    let campaign: ConfigCampaign
+    let audience: ConfigAudience
+    let variant: ConfigVariant
+}
+
+/// Everything a decision reads, frozen for the whole call.
+struct PlacementSnapshot {
+    /// Store generation at capture: a `reset()` afterwards forbids writing.
+    var generation = 0
+    let config: PlacementConfigDocument
+    let distinctId: String
+    let subscription: SubscriptionSnapshot
+    let context: EvaluationContext
+}
+
+@MainActor
+enum PlacementDecision {
+    static func matchesEntitlement(_ filter: EntitlementFilter?, _ subscription: SubscriptionSnapshot) -> Bool {
+        guard let filter else { return true }
+        switch filter.mode {
+        case "all": return true
+        case "unsubscribed": return subscription.status != .active
+        case "specific":
+            return (filter.rules ?? []).allSatisfy {
+                subscription.entitlements.contains($0.identifier) == ($0.state == "active")
+            }
+        default: return false
+        }
+    }
+
+    private static func variant(
+        _ audience: ConfigAudience, _ snapshot: PlacementSnapshot, _ store: PlacementStore
+    ) -> ConfigVariant? {
+        let stored = store.state.assignments[audience.id]
+        return Murmur3.assignVariant(
+            audience.variants ?? [],
+            epoch: audience.epoch,
+            stored: stored.map { ($0.epoch, $0.variantId) },
+            bucket: Murmur3.bucket(distinctId: snapshot.distinctId, key: "\(audience.id):\(audience.epoch)")
+        )
+    }
+
+    /// Audiences in order: entitlement → filter → limit. The first that passes wins.
+    static func match(
+        _ campaigns: [ConfigCampaign], _ snapshot: PlacementSnapshot, _ store: PlacementStore
+    ) -> PlacementMatch? {
+        for campaign in campaigns {
+            for audience in campaign.audiences ?? [] {
+                guard matchesEntitlement(audience.entitlement, snapshot.subscription),
+                      ConditionEvaluator.evaluate(audience.filter, snapshot.context),
+                      store.allows(audience.id, audience.limit, now: snapshot.context.now) else { continue }
+                return variant(audience, snapshot, store).map {
+                    PlacementMatch(campaign: campaign, audience: audience, variant: $0)
+                }
+            }
+        }
+        return nil
+    }
+
+    /// Preload: the paywall of the first "yes" and of the "maybes" before it; never holdout.
+    static func preloadCandidates(
+        _ campaign: ConfigCampaign, _ snapshot: PlacementSnapshot, _ store: PlacementStore
+    ) -> [PlacementMatch] {
+        var found: [PlacementMatch] = []
+        for audience in campaign.audiences ?? [] {
+            guard matchesEntitlement(audience.entitlement, snapshot.subscription) else { continue }
+            let result = ConditionEvaluator.evaluateForPreload(audience.filter, snapshot.context)
+            guard result != .no, store.allows(audience.id, audience.limit, now: snapshot.context.now) else { continue }
+            if let variant = variant(audience, snapshot, store), !variant.isHoldout {
+                found.append(PlacementMatch(campaign: campaign, audience: audience, variant: variant))
+            }
+            if result == .yes { break }
+        }
+        return found
+    }
+}

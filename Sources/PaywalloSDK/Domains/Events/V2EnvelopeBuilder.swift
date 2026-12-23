@@ -59,6 +59,8 @@ public struct EventInput {
     /// carries one — without it an envelope built from a payload-less event fails the
     /// server schema and the whole batch is rejected.
     public let distinctId: String
+    /// Fixed `id` for an event that must keep its identity across resends.
+    var eventId: String? = nil
 
     public init(
         family: EventFamily,
@@ -265,7 +267,7 @@ public enum V2EnvelopeBuilder {
                 payload["event_name"] = AnyCodable(event.name)
             }
 
-            var id = UUID().uuidString
+            var id = event.eventId ?? UUID().uuidString
             if let candidate = payload["installEventId"]?.value as? String, isValidUUIDv4(candidate) {
                 id = candidate
                 payload.removeValue(forKey: "installEventId")

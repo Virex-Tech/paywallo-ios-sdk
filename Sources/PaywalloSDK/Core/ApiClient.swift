@@ -133,6 +133,10 @@ public final class ApiClient {
         )
     }
 
+    func postDurably(url: String, payload: Data, label: String, queue: PendingRetry = .shared) async -> Bool {
+        await PaywalloSDK.postDurably(deps: queueDeps(), queue: queue, url: url, payload: payload, label: label)
+    }
+
     private func queueDeps() -> QueueDeps {
         QueueDeps(
             getAppKey: { [appKey] in appKey },

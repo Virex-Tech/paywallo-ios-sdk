@@ -4,6 +4,20 @@ import Foundation
 import StoreKit
 #endif
 
+#if canImport(StoreKit)
+/// A verified transaction as the service handles it, whatever delivered it.
+struct IncomingTransaction {
+    let productId: String
+    let transactionId: String
+    let type: TransactionUpdateType
+    let purchaseDate: Date
+    /// Bought rather than renewed: `reason == .purchase` or the first of its chain.
+    let isPurchase: Bool
+    var facts: () async -> SaleFacts
+    var finish: () async -> Void
+}
+#endif
+
 // MARK: - IAPService
 
 /// Classification of a validation failure.
@@ -16,24 +30,60 @@ public enum ValidationFailureKind {
 
 public final class IAPService: @unchecked Sendable {
     private let apiClient: ApiClient
+    /// `productsCache` and `purchaseInFlight` are reached from any thread: under `stateLock`.
+    private let stateLock = NSLock()
     private var productsCache: [String: Product] = [:]
     private var purchaseInFlight = false
     private var debug: Bool
-    private var transactionEmitter: TransactionEmitter?
+    private(set) var transactionEmitter: TransactionEmitter?
+    let ledger: PurchaseLedger
+    private let retryQueue: PendingRetry
+    private(set) var legacyMigration: Task<Void, Never>?
+    private let observerLock = NSLock()
+    private var approvalObservers: [UUID: (String) -> Void] = [:]
+    /// Every recorded sale, renewal or refund: the cached subscription status is stale.
+    var onSaleSettled: (() -> Void)?
+
+    private static let catalogTimeoutMs = 2000
 
     // Max retry attempts for loadProducts server enrichment
     private let maxLoadAttempts = 3
     private let loadRetryDelays: [UInt64] = [250_000_000, 500_000_000, 1_000_000_000] // ns
 
-    // Server validation retry: 3 attempts, fixed 3s apart.
-    private let validateMaxRetries = 2
-    private let validateRetryDelayMs: UInt64 = 3000
+    public convenience init(apiClient: ApiClient, debug: Bool = false) {
+        self.init(apiClient: apiClient, debug: debug, ledger: .shared, retryQueue: .shared)
+        transactionEmitter = makeDefaultEmitter()
+    }
 
-    private let validatePath = "/sdk/purchases/validate"
-
-    public init(apiClient: ApiClient, debug: Bool = false) {
+    init(apiClient: ApiClient, debug: Bool, ledger: PurchaseLedger, retryQueue: PendingRetry) {
         self.apiClient = apiClient
         self.debug = debug
+        self.ledger = ledger
+        self.retryQueue = retryQueue
+    }
+
+    /// For an app that uses `IAPService` on its own: without an emitter no transaction would
+    /// ever be finished. The SDK replaces it with its own through `setTransactionEmitter`.
+    func makeDefaultEmitter() -> TransactionEmitter {
+        let api = apiClient
+        let queue = retryQueue
+        let batcher = EventBatcher()
+        batcher.initialize(
+            post: { url, body, label, priority in
+                await api.postWithQueue(url: url, payload: body, label: label, priority: priority)
+            },
+            contextProvider: { api.getEventContext() },
+            debug: debug
+        )
+        batcher.setDurablePost { url, body, label in
+            await api.postDurably(url: url, payload: body, label: label, queue: queue)
+        }
+        return TransactionEmitter(
+            batcher: batcher,
+            productProvider: { [weak self] id in self?.getProduct(id) },
+            distinctIdProvider: { api.getEventContext().distinctId },
+            debug: debug
+        )
     }
 
     /// Inject a TransactionEmitter after init (avoids circular deps at construction time).
@@ -44,12 +94,52 @@ public final class IAPService: @unchecked Sendable {
     /// cancellations from the server.
     public func setTransactionEmitter(_ emitter: TransactionEmitter) {
         self.transactionEmitter = emitter
+        legacyMigration = Task { [weak self] in await self?.migrateLegacyValidations() }
         startTransactionListener()
+    }
+
+    /// Called with the store product id when a purchase that was pending gets approved.
+    /// Returns an unsubscribe closure.
+    func onPurchaseApproved(_ observer: @escaping (String) -> Void) -> () -> Void {
+        let id = UUID()
+        observerLock.lock()
+        approvalObservers[id] = observer
+        observerLock.unlock()
+        return { [weak self] in
+            guard let self else { return }
+            self.observerLock.lock()
+            self.approvalObservers[id] = nil
+            self.observerLock.unlock()
+        }
     }
 
     /// A product already loaded by `loadProducts`, if any.
     public func getProduct(_ productId: String) -> Product? {
-        productsCache[productId]
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return productsCache[productId]
+    }
+
+    private func cache(_ products: [Product]) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        for product in products {
+            productsCache[product.productId] = product
+        }
+    }
+
+    private func beginPurchase() -> Bool {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard !purchaseInFlight else { return false }
+        purchaseInFlight = true
+        return true
+    }
+
+    private func endPurchase() {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        purchaseInFlight = false
     }
 
     private func startTransactionListener() {
@@ -57,18 +147,18 @@ public final class IAPService: @unchecked Sendable {
         if #available(iOS 15.0, macOS 12.0, *) {
             StoreKitManager.shared.configure(
                 onTransactionUpdate: { [weak self] update in
-                    // amount/currency are absent from StoreKit updates — the emitter
-                    // fills them in from the product cache.
-                    self?.transactionEmitter?.emitTransactionUpdate(
-                        type: update.updateType.rawValue,
-                        productId: update.productId,
-                        transactionId: update.transactionId
-                    )
+                    Task { await self?.handle(update) }
                 },
                 debug: debug
             )
         }
         #endif
+    }
+
+    private func currentApprovalObservers() -> [(String) -> Void] {
+        observerLock.lock()
+        defer { observerLock.unlock() }
+        return Array(approvalObservers.values)
     }
 
     // MARK: - Load Products
@@ -124,12 +214,40 @@ public final class IAPService: @unchecked Sendable {
             }
         }
 
-        // Cache results
-        for product in products {
-            productsCache[product.productId] = product
-        }
+        cache(products)
 
         return products
+    }
+
+    /// StoreKit only (no server offering fallback): what a v2 paywall shows must be what
+    /// the store will charge. Feeds the cache that prices the `transaction` event.
+    func loadStoreProducts(productIds: [String]) async -> [StoreProductInfo] {
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *) {
+            guard let storeProducts = try? await StoreKitManager.shared.getProducts(productIds: productIds) else {
+                return []
+            }
+            var result: [StoreProductInfo] = []
+            for storeProduct in storeProducts {
+                let product = buildProductFromStoreKit(storeProduct)
+                cache([product])
+                var info = StoreProductInfo(product: product, isEligibleForIntro: false)
+                if let subscription = storeProduct.subscription, let intro = subscription.introductoryOffer {
+                    info.isEligibleForIntro = await subscription.isEligibleForIntroOffer
+                    if intro.paymentMode == .freeTrial {
+                        info.trialPeriod = isoFromSubscriptionPeriod(intro.period)
+                        info.trialDays = daysFromSubscriptionPeriod(intro.period)
+                    } else {
+                        info.introductoryPrice = intro.displayPrice
+                        info.introductoryPriceValue = NSDecimalNumber(decimal: intro.price).doubleValue
+                    }
+                }
+                result.append(info)
+            }
+            return result
+        }
+        #endif
+        return []
     }
 
     // MARK: - Purchase
@@ -137,33 +255,40 @@ public final class IAPService: @unchecked Sendable {
     /// Orchestrates a purchase flow:
     /// 1. Guard against concurrent purchases
     /// 2. Invoke StoreKit purchase
-    /// 3. Resolve success immediately (before server validation)
-    /// 4. Validate async with server (3 attempts, 3s apart)
-    /// 5. Finish + emit `transaction {completed}`, or drop / persist for retry
+    /// 3. Resolve success as soon as StoreKit 2 verifies the transaction (that is the proof)
+    /// 4. Emit `transaction {completed | trial_started}` and finish
+    ///
+    /// A pending purchase (Ask to Buy) returns `pending: true` without error and emits nothing; its
+    /// approval arrives later through `Transaction.updates`.
     public func purchase(
         productId: String,
         distinctId: String?,
         placement: String? = nil,
         variantKey: String? = nil
     ) async -> PurchaseResult {
-        guard !purchaseInFlight else {
+        await purchase(productId: productId, distinctId: distinctId, paywallId: placement, variantId: variantKey)
+    }
+
+    func purchase(productId: String, distinctId: String?, paywallId: String?, variantId: String?) async -> PurchaseResult {
+        guard beginPurchase() else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "A purchase is already in progress.")
             return PurchaseResult(success: false, error: error)
         }
 
+        defer { endPurchase() }
         transactionEmitter?.emitCheckoutStarted(productId: productId)
 
         #if canImport(StoreKit)
         if #available(iOS 15.0, macOS 12.0, *) {
-            return await performStoreKitPurchase(productId: productId, distinctId: distinctId, placement: placement, variantKey: variantKey)
+            return await performStoreKitPurchase(productId: productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId)
         } else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.storeNotAvailable)
-            transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: placement)
+            transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
             return PurchaseResult(success: false, error: error)
         }
         #else
         let error = PurchaseErrorFactory.create(PurchaseErrorCode.storeNotAvailable)
-        transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: placement)
+        transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
         return PurchaseResult(success: false, error: error)
         #endif
     }
@@ -186,49 +311,48 @@ public final class IAPService: @unchecked Sendable {
     private func performStoreKitPurchase(
         productId: String,
         distinctId: String?,
-        placement: String? = nil,
-        variantKey: String? = nil
+        paywallId: String?,
+        variantId: String?
     ) async -> PurchaseResult {
-        purchaseInFlight = true
-        defer { purchaseInFlight = false }
-
         // Find StoreKit product
         let storeProducts: [StoreKit.Product]
         do {
             storeProducts = try await StoreKitManager.shared.getProducts(productIds: [productId])
         } catch {
             let purchaseError = PurchaseErrorFactory.create(PurchaseErrorCode.storeError, message: error.localizedDescription)
-            transactionEmitter?.emitTransactionFailed(productId: productId, error: error.localizedDescription, paywallId: placement)
+            transactionEmitter?.emitTransactionFailed(productId: productId, error: error.localizedDescription, paywallId: paywallId)
             return PurchaseResult(success: false, error: purchaseError)
         }
 
         guard let storeProduct = storeProducts.first else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.productNotFound)
-            transactionEmitter?.emitTransactionFailed(productId: productId, error: "product_not_found", paywallId: placement)
+            transactionEmitter?.emitTransactionFailed(productId: productId, error: "product_not_found", paywallId: paywallId)
             return PurchaseResult(success: false, error: error)
         }
+
+        // Written before the sheet opens: if the app dies before the result comes back, the
+        // redelivered transaction is still recognised as this new sale.
+        ledger.recordIntent(productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId)
 
         // Perform StoreKit purchase
         let transaction: StoreKit.Transaction
         let jwsRepresentation: String
         do {
             guard let outcome = try await StoreKitManager.shared.purchase(storeProduct, distinctId: distinctId) else {
+                ledger.clearAttempt(productId)
                 let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "No transaction returned.")
-                transactionEmitter?.emitTransactionFailed(productId: productId, error: "no_transaction_returned", paywallId: placement)
+                transactionEmitter?.emitTransactionFailed(productId: productId, error: "no_transaction_returned", paywallId: paywallId)
                 return PurchaseResult(success: false, error: error)
             }
             transaction = outcome.transaction
             jwsRepresentation = outcome.jwsRepresentation
         } catch let purchaseError as PurchaseError {
-            transactionEmitter?.emitTransactionFailed(productId: productId, error: purchaseError.message, paywallId: placement)
-            return PurchaseResult(success: false, error: purchaseError)
+            return failed(purchaseError, productId: productId, paywallId: paywallId)
         } catch {
             let err = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: error.localizedDescription)
-            transactionEmitter?.emitTransactionFailed(productId: productId, error: error.localizedDescription, paywallId: placement)
-            return PurchaseResult(success: false, error: err)
+            return failed(err, productId: productId, paywallId: paywallId)
         }
 
-        // Build purchase object — use JWS representation as receipt for server verification
         let purchase = Purchase(
             productId: productId,
             transactionId: String(transaction.id),
@@ -237,246 +361,167 @@ public final class IAPService: @unchecked Sendable {
             platform: .ios
         )
 
-        // Resolve success BEFORE server validation
-        let successResult = PurchaseResult(success: true, purchase: purchase)
-
-        let priceValue = NSDecimalNumber(decimal: storeProduct.price).doubleValue
-        let currency = storeProduct.priceFormatStyle.currencyCode
-        let body = buildValidationBody(
-            purchase: purchase,
-            priceValue: priceValue,
-            currency: currency,
-            country: getDeviceCountry(),
-            distinctId: distinctId,
-            paywallPlacement: placement,
-            variantKey: variantKey
-        )
-
-        // Async: validate with server, then finish + emit (or drop / persist for retry).
-        Task { [weak self] in
-            guard let self = self else { return }
-            await self.validateAndSettle(
-                body: body,
-                productId: productId,
-                transactionId: purchase.transactionId,
-                paywallId: placement,
-                variantId: variantKey,
-                finish: { await StoreKitManager.shared.finishTransaction(transaction) }
-            )
+        var sale = SaleFacts(transaction: transaction, storeProduct: storeProduct, cached: getProduct(productId))
+        sale.distinctId = distinctId
+        // Recording the event is local, so the buyer does not wait for the network here.
+        let recorded = await settle(sale, paywallId: paywallId, variantId: variantId) {
+            await StoreKitManager.shared.finishTransaction(transaction)
         }
+        if recorded { ledger.clearIntent(productId) }
 
-        return successResult
+        return PurchaseResult(success: true, purchase: purchase)
     }
     #endif
 
-    // MARK: - Server Validation
+    /// Pending is neither a failure nor a cancellation: no event, and the purchase stays open.
+    func failed(_ error: PurchaseError, productId: String, paywallId: String?) -> PurchaseResult {
+        if error.code == PurchaseErrorCode.pendingPurchase {
+            ledger.markPending(productId)
+            return PurchaseResult(success: false, pending: true)
+        }
+        ledger.clearAttempt(productId)
+        transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
+        return PurchaseResult(success: false, error: error)
+    }
 
-    /// Validate → finish → emit.
-    ///
-    /// The `transaction {completed}` event is emitted only AFTER the server accepts the
-    /// receipt and the transaction is finished. Emitting before validation produced a
-    /// bogus revenue row for every purchase the server rejected with a 4xx.
-    ///
-    /// Split out of `performStoreKitPurchase` (and parameterised on `finish`) so the
-    /// ordering is testable without a real StoreKit transaction.
-    func validateAndSettle(
-        body: [String: Any],
-        productId: String,
-        transactionId: String,
+    // MARK: - Settlement
+
+    /// Record → mark → finish, in that order: a process killed in between gets the
+    /// transaction redelivered. `false` when the event is not safe yet.
+    @discardableResult
+    func settle(
+        _ sale: SaleFacts,
         paywallId: String?,
         variantId: String?,
-        finish: @escaping () async -> Void
-    ) async {
-        do {
-            let response = try await validateWithRetry { try await self.apiClient.validatePurchase(body) }
-
-            guard response.success else {
-                // Server answered `valid: false` — the receipt will never validate, drop it.
-                log("Validation returned success=false, dropping transaction: \(transactionId)")
-                await finish()
-                return
+        finish: () async -> Void
+    ) async -> Bool {
+        if ledger.claim(sale.transactionId) {
+            let sent = await transactionEmitter?.emitSale(sale, paywallId: paywallId, variantId: variantId) ?? false
+            guard sent else {
+                ledger.release(sale.transactionId)
+                return false
             }
+            ledger.markEmitted(sale.transactionId)
+            onSaleSettled?()
+        }
+        guard ledger.wasEmitted(sale.transactionId) else { return false }
+        await finish()
+        return true
+    }
 
-            await finish()
-            log("Validation succeeded, transaction finished: \(transactionId)")
-            transactionEmitter?.emitTransactionCompleted(
-                productId: productId,
-                transactionId: transactionId,
-                paywallId: paywallId,
-                variantId: variantId
-            )
-        } catch {
-            if classifyValidationError(error) == .server4xx {
-                // Permanent rejection (bad receipt): retrying cannot change the outcome.
-                log("Validation rejected (4xx), finishing and dropping: \(transactionId)")
-                await finish()
-                return
-            }
-            log("Validation failed (network) — queued for retry: \(transactionId)")
-            await enqueueValidationRetry(body: body, transactionId: transactionId)
+    func migrateLegacyValidations() async {
+        await LegacyValidationMigration.run(queue: retryQueue, ledger: ledger) { sale in
+            await transactionEmitter?.emitSale(sale, paywallId: nil, variantId: nil) ?? false
         }
     }
 
-    /// 3 attempts, 3s apart, rethrowing the last error. A purchase is a money flow, so a
-    /// transient blip must not be mistaken for a rejection.
-    private func validateWithRetry(
-        _ attempt: () async throws -> ValidatePurchaseResponse
-    ) async throws -> ValidatePurchaseResponse {
-        var lastError: Error?
-        for i in 0...validateMaxRetries {
-            do {
-                return try await attempt()
-            } catch {
-                lastError = error
-                if i < validateMaxRetries {
-                    try? await Task.sleep(nanoseconds: validateRetryDelayMs * 1_000_000)
-                }
+    #if canImport(StoreKit)
+    private func handle(_ update: TransactionUpdate) async {
+        guard #available(iOS 15.0, macOS 12.0, *), let transaction = update.transaction else { return }
+        var isPurchase = transaction.originalID == transaction.id
+        if #available(iOS 17.0, macOS 14.0, *) {
+            isPurchase = isPurchase || transaction.reason == .purchase
+        }
+        await process(IncomingTransaction(
+            productId: update.productId,
+            transactionId: update.transactionId,
+            type: update.updateType,
+            purchaseDate: update.transactionDate,
+            isPurchase: isPurchase,
+            facts: { [weak self] in
+                let storeProduct = await self?.catalogProduct(update.productId)
+                return SaleFacts(
+                    transaction: transaction, storeProduct: storeProduct, cached: self?.getProduct(update.productId)
+                )
+            },
+            finish: { await StoreKitManager.shared.finishTransaction(transaction) }
+        ))
+    }
+
+    /// The catalog only completes what the transaction lacks: never worth a long wait.
+    @available(iOS 15.0, macOS 12.0, *)
+    private func catalogProduct(_ productId: String) async -> StoreKit.Product? {
+        let box = DeadlineBox<StoreKit.Product>()
+        await withDeadline(timeoutMs: Self.catalogTimeoutMs) {
+            box.value = try? await StoreKitManager.shared.getProducts(productIds: [productId]).first
+        }
+        return box.value
+    }
+
+    func process(_ update: IncomingTransaction) async {
+        // A sale from the old queue must be recorded before its redelivery is looked at.
+        await legacyMigration?.value
+
+        let emitted = ledger.wasEmitted(update.transactionId)
+        // The open purchase is looked at first: it may arrive already expired or refunded.
+        let intent = ledger.intent(productId: update.productId, purchaseDate: update.purchaseDate)
+
+        // Died between recording and forgetting the purchase: it is not open anymore.
+        if emitted, intent != nil { ledger.clearIntent(update.productId) }
+
+        if !emitted, intent != nil || (update.type == .renewed && update.isPurchase) {
+            var sale = await update.facts()
+            sale.distinctId = intent?.distinctId
+            let finish = update.type == .renewed ? update.finish : {}
+            guard await settle(sale, paywallId: intent?.paywallId, variantId: intent?.variantId, finish: finish)
+            else { return }
+            if intent != nil {
+                ledger.clearIntent(update.productId)
+                currentApprovalObservers().forEach { $0(update.productId) }
             }
+            if update.type == .renewed { return }
         }
-        throw lastError ?? PurchaseErrorFactory.create(PurchaseErrorCode.validationFailed)
-    }
 
-    /// Buckets a validation failure into `server4xx` (permanent) vs `network` (transient).
-    /// Anything that is not a `PurchaseError` carrying a 4xx status is transient — a decode
-    /// failure or a dropped connection says nothing about the receipt.
-    func classifyValidationError(_ error: Error) -> ValidationFailureKind {
-        if let purchaseError = error as? PurchaseError,
-           let status = purchaseError.httpStatus,
-           (400..<500).contains(status) {
-            return .server4xx
-        }
-        return .network
-    }
-
-    /// Posts the validation payload directly, one more time. On a retryable failure the
-    /// request is handed to `PendingRetry` — the same minimal persisted retry the critical
-    /// event pipeline uses — because a purchase is a money flow and must not be dropped
-    /// silently. A 4xx (invalid receipt) is not retried. StoreKit also redelivers the
-    /// un-finished transaction on the next launch as a safety net.
-    func enqueueValidationRetry(body: [String: Any], transactionId: String) async {
-        guard let payload = try? JSONSerialization.data(withJSONObject: body) else {
-            log("Validation retry dropped (payload not serializable): \(transactionId)")
+        var facts = await update.facts()
+        facts.kind = update.type.rawValue
+        if update.type == .renewed {
+            await settle(facts, paywallId: nil, variantId: nil, finish: update.finish)
             return
         }
-        // Persist the request EXACTLY as built (X-App-Key included; PendingRetry re-posts
-        // the body byte-for-byte and never re-wraps it — incident 03/08/2026).
-        let headers = ["X-App-Key": apiClient.appKey]
-
-        do {
-            let response = try await apiClient.httpClient.requestRaw(
-                path: validatePath,
-                options: RequestOptions(method: "POST", body: payload)
-            )
-            if response.ok {
-                log("Validation retry posted: \(transactionId)")
-                return
-            }
-
-            // NOTE: HttpClient RETURNS (does not throw) on 5xx/429 once its internal
-            // retries are exhausted — those land here, not in the catch. A missing status
-            // means a malformed response, which is NOT a definitive 4xx → retry (2.7.1).
-            let hasNumericStatus = response.status > 0
-            let isPermanent4xx = hasNumericStatus
-                && (400..<500).contains(response.status)
-                && response.status != 429
-            guard isPermanent4xx else {
-                await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers)
-                log("Validation → pendingRetry: \(transactionId) (status \(response.status))")
-                return
-            }
-            log("Validation dropped (4xx): \(transactionId) (status \(response.status))")
-        } catch {
-            await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers)
-            log("Validation → pendingRetry (network): \(transactionId)")
-        }
+        // Refunded or canceled: recorded durably, then finished so it is not redelivered.
+        let sent = await transactionEmitter?.emitSale(facts, paywallId: nil, variantId: nil) ?? false
+        guard sent else { return }
+        onSaleSettled?()
+        await update.finish()
     }
-
-    private func buildValidationBody(
-        purchase: Purchase,
-        priceValue: Double,
-        currency: String,
-        country: String,
-        distinctId: String?,
-        paywallPlacement: String?,
-        variantKey: String?
-    ) -> [String: Any] {
-        var body: [String: Any] = [
-            "platform": "ios",
-            "receipt_data": purchase.receipt,
-            "product_id": purchase.productId,
-            "transaction_id": purchase.transactionId,
-            "price_local": priceValue,
-            "currency": currency,
-            "country": country,
-        ]
-        if let distinctId = distinctId {
-            body["distinct_id"] = distinctId
-        }
-        if let placement = paywallPlacement {
-            body["paywall_placement"] = placement
-        }
-        if let variantKey = variantKey {
-            body["variant_key"] = variantKey
-        }
-        return body
-    }
+    #endif
 
     // MARK: - Restore
 
-    /// Revalidates every active entitlement with the server.
-    ///
-    /// Success finishes the transaction and returns it; a permanent 4xx (or `valid: false`)
-    /// finishes and drops it — the receipt will never validate; a network failure keeps the
-    /// transaction un-finished and persists the request, so StoreKit redelivers it anyway.
+    /// Restores from the active StoreKit transactions, which are already verified. Only a
+    /// purchase of ours that never produced its event is emitted here.
     public func restore(distinctId: String?) async -> [Purchase] {
         #if canImport(StoreKit)
         guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
+        await legacyMigration?.value
 
-        let entitlements = await StoreKitManager.shared.getActiveEntitlements()
-        let country = getDeviceCountry()
-        var validated: [Purchase] = []
-
-        for entitlement in entitlements {
+        var restored: [Purchase] = []
+        for entitlement in await StoreKitManager.shared.getActiveEntitlements() {
             let transaction = entitlement.transaction
-            let product = productsCache[transaction.productID]
-            let purchase = Purchase(
+            let finish = { await StoreKitManager.shared.finishTransaction(transaction) }
+            // Only an open purchase of ours is emitted here; a transaction without its event
+            // is left unfinished for `Transaction.updates`.
+            if let intent = ledger.intent(productId: transaction.productID, purchaseDate: transaction.purchaseDate) {
+                let storeProduct = await catalogProduct(transaction.productID)
+                var sale = SaleFacts(
+                    transaction: transaction, storeProduct: storeProduct, cached: getProduct(transaction.productID)
+                )
+                sale.distinctId = intent.distinctId
+                if await settle(sale, paywallId: intent.paywallId, variantId: intent.variantId, finish: finish) {
+                    ledger.clearIntent(transaction.productID)
+                }
+            } else if ledger.wasEmitted(String(transaction.id)) {
+                await finish()
+            }
+            restored.append(Purchase(
                 productId: transaction.productID,
                 transactionId: String(transaction.id),
                 transactionDate: transaction.purchaseDate.timeIntervalSince1970 * 1000,
                 receipt: entitlement.jwsRepresentation,
                 platform: .ios
-            )
-            let body = buildValidationBody(
-                purchase: purchase,
-                priceValue: product?.priceValue ?? 0,
-                currency: product?.currency ?? "USD",
-                country: country,
-                distinctId: distinctId,
-                paywallPlacement: nil,
-                variantKey: nil
-            )
-
-            do {
-                let response = try await apiClient.validatePurchase(body)
-                if response.success {
-                    await StoreKitManager.shared.finishTransaction(transaction)
-                    validated.append(purchase)
-                } else {
-                    log("Restore: server returned success=false — dropping \(purchase.transactionId)")
-                    await StoreKitManager.shared.finishTransaction(transaction)
-                }
-            } catch {
-                if classifyValidationError(error) == .server4xx {
-                    log("Restore: validation rejected (4xx) — dropping \(purchase.transactionId)")
-                    await StoreKitManager.shared.finishTransaction(transaction)
-                } else {
-                    log("Restore: validation failed (network) — queued for retry \(purchase.transactionId)")
-                    await enqueueValidationRetry(body: body, transactionId: purchase.transactionId)
-                }
-            }
+            ))
         }
-
-        return validated
+        return restored
         #else
         return []
         #endif

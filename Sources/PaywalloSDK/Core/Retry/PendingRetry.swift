@@ -23,6 +23,8 @@ public struct PendingItem: Codable, Sendable, Equatable {
     /// cannot change the outcome), but the critical event does not vanish without a
     /// trace — it stays on disk until eviction or an explicit `remove()`.
     public var deadLetter: Bool?
+    /// A transaction event: retried until delivered, whatever the server answers.
+    public var durable: Bool? = nil
 }
 
 private enum PostOutcome {
@@ -144,8 +146,9 @@ public actor PendingRetry {
     /// Covered server-side for the two cases that matter — `$app_installed` carries a deterministic
     /// `installEventId`, and a purchase hits the unique `transactions_dedup` index.
     @discardableResult
-    public func reserve(url: String, body: Data, headers: [String: String]) async -> String? {
-        await push(url: url, body: body, headers: headers, inFlight: true)
+    /// `durable` returns `nil` unless the item is really on disk.
+    public func reserve(url: String, body: Data, headers: [String: String], durable: Bool = false) async -> String? {
+        await push(url: url, body: body, headers: headers, inFlight: true, durable: durable)
     }
 
     /// Delivery confirmed (or definitive 4xx): the reservation leaves the disk.
@@ -190,7 +193,13 @@ public actor PendingRetry {
         await persist()
     }
 
-    private func push(url: String, body: Data, headers: [String: String], inFlight: Bool) async -> String? {
+    private func push(
+        url: String,
+        body: Data,
+        headers: [String: String],
+        inFlight: Bool,
+        durable: Bool = false
+    ) async -> String? {
         await ensureLoaded()
         let candidate = PendingItem(
             id: UUID().uuidString,
@@ -200,7 +209,8 @@ public actor PendingRetry {
             attempts: 0,
             nextAt: Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[0]),
             inFlight: inFlight,
-            deadLetter: nil
+            deadLetter: nil,
+            durable: durable ? true : nil
         )
 
         // Verify encodability BEFORE the item enters the array: one non-encodable item
@@ -210,11 +220,20 @@ public actor PendingRetry {
             return nil
         }
 
-        if items.count >= PaywalloConstants.pendingRetryMaxItems {
+        let sameKind = items.filter { ($0.durable == true) == durable }.count
+        if durable {
+            guard sameKind < PaywalloConstants.pendingRetryMaxDurableItems else {
+                print("[Paywallo:PendingRetry] fila de transações cheia: a transação fica aberta na loja")
+                return nil
+            }
+        } else if sameKind >= PaywalloConstants.pendingRetryMaxItems {
             evictOldest()
         }
         items.append(candidate)
-        await persist()
+        if !(await persist()), durable {
+            items.removeAll { $0.id == candidate.id }
+            return nil
+        }
         log("\(inFlight ? "reserved" : "saved") \(url) size: \(items.count)")
         return candidate.id
     }
@@ -222,12 +241,12 @@ public actor PendingRetry {
     /// Prefers evicting the oldest dead-letter first (it will not be retried anyway), then the
     /// oldest idle non-in-flight item; only falls back to a plain drop when everything is in flight.
     private func evictOldest() {
-        if let deadIndex = items.firstIndex(where: { $0.deadLetter == true }) {
+        if let deadIndex = items.firstIndex(where: { $0.deadLetter == true && $0.durable != true }) {
             let evicted = items.remove(at: deadIndex)
             log("cap MAX_ITEMS atingido — descartando dead-letter mais antigo: \(evicted.url)")
             return
         }
-        if let idleIndex = items.firstIndex(where: { $0.inFlight != true }) {
+        if let idleIndex = items.firstIndex(where: { $0.inFlight != true && $0.durable != true }) {
             let evicted = items.remove(at: idleIndex)
             log("cap MAX_ITEMS atingido — descartando ocioso mais antigo: \(evicted.url)")
             return
@@ -235,8 +254,8 @@ public actor PendingRetry {
         // Queue full and everything in flight: we drop a request that can still fail, with no
         // trace left to retry it. Logged OUTSIDE the debug guard — silent loss is what caused
         // the 03/08 incident, and this is the only path in PendingRetry that actually loses data.
-        guard !items.isEmpty else { return }
-        let evicted = items.removeFirst()
+        guard let oldest = items.firstIndex(where: { $0.durable != true }) else { return }
+        let evicted = items.remove(at: oldest)
         print("[Paywallo:PendingRetry] PERDA: fila cheia com tudo em voo, descartando: \(evicted.url)")
     }
 
@@ -259,7 +278,11 @@ public actor PendingRetry {
         // `inFlight` excluded: that reservation's original POST is still in flight in this
         // session. Without the filter, a POST slower than the first retry delay (60s) would be
         // re-sent in parallel by the 30s interval — a duplicate created by the write-ahead itself.
-        let due = items.filter { $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now }
+        // Old purchase validations are not re-posted (the route is gone): `IAPService` turns
+        // them into events, and a retry here could drop one before that happens.
+        let due = items.filter {
+            $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now && $0.url != LegacyValidationMigration.path
+        }
         for item in due {
             await processItem(item, poster: poster)
         }
@@ -271,6 +294,11 @@ public actor PendingRetry {
         switch outcome {
         case .success:
             items.removeAll { $0.id == item.id }
+            await persist()
+
+        case .clientError where item.durable == true:
+            guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+            items[index].nextAt = Self.nowMs() + Double(PaywalloConstants.pendingRetryDurableDelayMs)
             await persist()
 
         case .clientError:
@@ -285,14 +313,17 @@ public actor PendingRetry {
         case .retryable:
             guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
             items[index].attempts += 1
-            if items[index].attempts >= PaywalloConstants.pendingRetryDelaysMs.count {
+            let delays = PaywalloConstants.pendingRetryDelaysMs
+            if items[index].attempts >= delays.count, items[index].durable != true {
                 let url = items[index].url
                 items.remove(at: index)
                 log("gave up \(url)")
                 await persist()
                 return
             }
-            items[index].nextAt = Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[items[index].attempts])
+            let attempts = items[index].attempts
+            let delay = attempts < delays.count ? delays[attempts] : PaywalloConstants.pendingRetryDurableDelayMs
+            items[index].nextAt = Self.nowMs() + Double(delay)
             await persist()
         }
     }
@@ -324,14 +355,15 @@ public actor PendingRetry {
         items = parsed
     }
 
-    private func persist() async {
+    @discardableResult
+    private func persist() async -> Bool {
         guard let data = try? JSONEncoder().encode(items),
               let snapshot = String(data: data, encoding: .utf8)
         else {
             // Defence in depth: push() already rejects non-encodable items, but persist() is
             // best-effort and must never throw to the caller.
             log("persist falhou ao serializar o array — pulando gravação")
-            return
+            return false
         }
 
         storage.set(storageKey, value: snapshot)
@@ -339,7 +371,9 @@ public actor PendingRetry {
         // signal, critical items silently fail to persist and vanish on restart (incident 03/08).
         if storage.get(storageKey) != snapshot {
             print("[Paywallo:PendingRetry] persist NÃO gravou (storage indisponível) — itens críticos podem se perder no restart")
+            return false
         }
+        return true
     }
 
     // MARK: - Introspection

@@ -6,6 +6,7 @@ public final class SessionManager {
 
     private var sessionId: String?
     private var sessionStartMs: Int64?
+    var onSessionStart: (() -> Void)?
 
     private let secureStorage: SecureStorage
     private var debug: Bool
@@ -88,6 +89,7 @@ public final class SessionManager {
         await secureStorage.set(sessionStartKey, value: String(nowMs))
 
         log("Session started: \(newId)")
+        onSessionStart?()
     }
 
     // MARK: - End

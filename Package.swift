@@ -21,7 +21,8 @@ let package = Package(
         .testTarget(
             name: "PaywalloSDKTests",
             dependencies: ["PaywalloSDK"],
-            path: "Tests/PaywalloSDKTests"
+            path: "Tests/PaywalloSDKTests",
+            resources: [.copy("Vectors")]
         )
     ]
 )

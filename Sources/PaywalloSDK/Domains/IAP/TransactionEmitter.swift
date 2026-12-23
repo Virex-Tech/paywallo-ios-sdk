@@ -95,6 +95,51 @@ public final class TransactionEmitter {
         log("emitted transaction completed: \(productId) tx=\(transactionId)")
     }
 
+    // MARK: - Sale
+
+    /// Emits the `transaction` of a verified store transaction. `true` only once the event
+    /// is safe, which is what allows finishing it.
+    func emitSale(_ sale: SaleFacts, paywallId: String?, variantId: String?) async -> Bool {
+        guard let buyer = sale.distinctId.flatMap({ $0.isEmpty ? nil : $0 }) ?? distinctId(), !buyer.isEmpty else {
+            log("sale skipped (no distinctId)")
+            return false
+        }
+
+        let type = sale.kind ?? (sale.isFreeTrial ? "trial_started" : "completed")
+        let product = productProvider(sale.productId)
+        var currency = sale.currency ?? product?.currency
+        var props: [String: AnyCodable] = [
+            "type": AnyCodable(type),
+            "tx_id": AnyCodable(sale.transactionId),
+            "product_id": AnyCodable(sale.productId),
+        ]
+        if type == "trial_started" {
+            let zero: Double = 0
+            props["amount"] = AnyCodable(zero)
+            // The server rejects a transaction without currency.
+            currency = currency ?? "USD"
+            if let full = sale.fullPrice ?? product?.priceValue { props["full_price"] = AnyCodable(full) }
+        } else if type != "canceled", let amount = sale.price ?? product?.priceValue, amount >= 0 {
+            props["amount"] = AnyCodable(amount)
+        }
+        if type != "canceled" {
+            if let currency { props["currency"] = AnyCodable(currency) }
+            if sale.priceFromStore, props["amount"] != nil { props["price_source"] = AnyCodable("store") }
+        }
+        if let paywall = sale.paywallId ?? paywallId { props["paywall_id"] = AnyCodable(paywall) }
+        if let variant = sale.variantId ?? variantId { props["variant_id"] = AnyCodable(variant) }
+
+        let sent = await batcher.trackDurably(
+            name: "transaction",
+            properties: props,
+            timestamp: sale.kind == nil || sale.kind == "renewed" ? sale.timestamp : nil,
+            distinctId: buyer,
+            eventId: deterministicUUID("transaction:\(type):\(sale.transactionId)")
+        )
+        log("\(sent ? "emitted" : "not recorded") \(type): \(sale.productId) tx=\(sale.transactionId)")
+        return sent
+    }
+
     // MARK: - Transaction Failed
 
     /// Emits `transaction {type: "failed"}` after a purchase error.
