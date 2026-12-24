@@ -43,6 +43,20 @@ final class PaywalloClientTests: XCTestCase {
         }
     }
 
+    // MARK: - init wires the sales to the subscription status
+
+    func testInitialize_salesRefreshTheSubscriptionStatus() async throws {
+        try await PaywalloClient.shared.initialize(PaywalloInitConfig(
+            appKey: "pk_test_wiring",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+
+        XCTAssertNotNil(PaywalloClient.shared.iapService?.onSaleSettled)
+    }
+
     // MARK: - isReady false before init
 
     func testIsReady_beforeInit_returnsFalse() {

@@ -180,7 +180,7 @@ final class TransactionDurabilityTests: XCTestCase {
         let stop = service.onPurchaseApproved { approved.append($0) }
         defer { stop() }
 
-        await service.process(update("t1"))
+        await service.process(update("t1", isPurchase: true))
 
         XCTAssertEqual(spy.sent.first?.distinctId, "buyer")
         XCTAssertEqual(spy.values("paywall_id"), ["pw"])
@@ -191,7 +191,7 @@ final class TransactionDurabilityTests: XCTestCase {
     func testIntentIsReadBeforeRevocation() async {
         ledger.recordIntent("p")
 
-        await service.process(update("t1", type: .canceled))
+        await service.process(update("t1", type: .canceled, isPurchase: true))
 
         XCTAssertEqual(spy.values("type"), ["completed", "canceled"])
         XCTAssertEqual(finished, 1)
@@ -272,7 +272,7 @@ final class TransactionDurabilityTests: XCTestCase {
     func testRestoredOpenPurchase_goesToWhoStartedIt() async {
         ledger.recordIntent("p", distinctId: "buyer")
 
-        await service.settleRestored(update("t1"))
+        await service.settleRestored(update("t1", isPurchase: true))
 
         XCTAssertEqual(spy.sent.map(\.distinctId), ["buyer"])
         XCTAssertEqual(finished, 1)
@@ -342,7 +342,7 @@ final class TransactionDurabilityTests: XCTestCase {
         ledger.recordIntent("p")
         ledger.markEmitted("t1")
 
-        await service.process(update("t1"))
+        await service.process(update("t1", isPurchase: true))
 
         XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
     }
@@ -370,6 +370,7 @@ final class TransactionDurabilityTests: XCTestCase {
         let payload = try JSONSerialization.data(withJSONObject: signed).base64EncodedString()
         return try JSONSerialization.data(withJSONObject: [
             "product_id": "p", "transaction_id": "t1", "currency": "BRL", "receipt_data": "e30.\(payload).sig",
+            "paywall_placement": "pw",
         ])
     }
 
@@ -424,13 +425,20 @@ final class TransactionDurabilityTests: XCTestCase {
         XCTAssertEqual(left.sorted(), ["/sale", LegacyValidationMigration.path])
     }
 
-    func testErasingUserData_dropsTheSalesToo() async {
-        await seed(queue)
+    func testErasingUserData_dropsTheSalesToo() async throws {
+        let suite = "erase-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let identity = IdentityManager(secureStorage: SecureStorage(
+            nativeStorage: NativeStorage(service: suite, defaults: UserDefaults(suiteName: suite)!)
+        ))
+        try await identity.initialize()
+        let url = "/erase-\(UUID().uuidString)"
+        await PendingRetry.shared.save(url: url, body: Data(), headers: [:])
 
-        await queue.clear()
+        await identity.deleteUserData()
 
-        let left = await queue.size()
-        XCTAssertEqual(left, 0)
+        let left = await PendingRetry.shared.snapshot().filter { $0.url == url }
+        XCTAssertTrue(left.isEmpty)
     }
 
     // MARK: - price_source

@@ -222,6 +222,20 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
     }
 
+    func testTheOfferOfAnAbandonKnowsWhichPurchaseMayStillBeCharged() async {
+        serve(exitOfferConfig())
+        presenter.act = { [presenter] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            events.onPurchaseProblem("offer", "pro.month")
+            return await presenter!.waitForDismiss()
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.map(\.awaitedProductId), [nil, "pro.month"])
+    }
+
     func testAbandonOfferDoesNotCoverANewPurchase() async {
         serve(exitOfferConfig())
         presenter.act = { [presenter] _, events in

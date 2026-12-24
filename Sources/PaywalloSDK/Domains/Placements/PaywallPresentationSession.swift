@@ -71,6 +71,7 @@ final class PaywallPresentationSession {
     private var visibleAt: Date?
     private var seenIds: Set<String> = []
     private var loadTimer: Task<Void, Never>?
+    private var awaited: Set<String> = []
     private var stopWatching: (() -> Void)?
 
     init(
@@ -96,6 +97,7 @@ final class PaywallPresentationSession {
             return PaywallProductsBuilder.build(entries, store: store, introOffer: introOffer)
         }
         startLoadTimer()
+        if let storeId = request.awaitedProductId { awaitApproval(storeId) }
         return await withCheckedContinuation { continuation in
             if let outcome {
                 self.finalize(continuation, outcome)
@@ -263,6 +265,18 @@ final class PaywallPresentationSession {
         surface?.notify(notice.text(language: dependencies.language().current))
     }
 
+    private func awaitApproval(_ storeId: String?) {
+        guard let storeId else { return }
+        awaited.insert(storeId)
+        guard stopWatching == nil else { return }
+        stopWatching = dependencies.onPurchaseApproved { [weak self] approved in
+            Task { @MainActor in
+                guard let self, self.awaited.contains(approved) else { return }
+                self.finish(.purchased)
+            }
+        }
+    }
+
     private func purchase(_ productId: String) async {
         guard !isBusy, visibleAt != nil, outcome == nil else { return }
         isBusy = true
@@ -284,17 +298,16 @@ final class PaywallPresentationSession {
         send("purchaseState", ["isPurchasing": .bool(false)])
         switch status {
         case .failed:
+            awaitApproval(storeId)
             notify(.purchaseFailed)
             events.onPurchaseProblem("transaction_fail", storeId ?? productId)
         case .cancelled:
+            // The store may still charge it: the paywall then closes as purchased.
+            awaitApproval(storeId)
             events.onPurchaseProblem("transaction_abandon", storeId ?? productId)
         case .pending:
             notify(.purchasePending)
-            stopWatching?()
-            stopWatching = dependencies.onPurchaseApproved { [weak self] approved in
-                guard approved == storeId else { return }
-                Task { @MainActor in self?.finish(.purchased) }
-            }
+            awaitApproval(storeId)
         case .purchased:
             break
         }

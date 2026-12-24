@@ -21,6 +21,8 @@ struct PresentRequest {
     let tracking: Tracking
     /// End of the single load deadline, counted from the start of the content download.
     var deadline: Date? = nil
+    /// A purchase the previous paywall saw cancelled or failed, which may still be charged.
+    var awaitedProductId: String? = nil
 }
 
 enum CloseOutcome: Equatable {

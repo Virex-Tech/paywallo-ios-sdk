@@ -120,8 +120,9 @@ final class PaywallSession {
             return nil
         }
         // The content comes first: the open paywall only leaves for an offer that is ready.
-        guard let request = await engine.buildRequest(snapshot, match, placement: placement),
+        guard var request = await engine.buildRequest(snapshot, match, placement: placement),
               stillWanted() else { return nil }
+        if case .string(let productId)? = params["productId"] { request.awaitedProductId = productId }
         if !closed {
             // The user went back to buying: nothing covers that.
             if presenter.isBusy { return nil }
@@ -131,7 +132,8 @@ final class PaywallSession {
         await waitUntilFree()
         guard !cancelled else { return nil }
         let shown = await present(request, snapshot, match, primary: false)
-        return shown.appeared ? shown : nil
+        // A late charge may close the offer before it shows: that is still a purchase.
+        return shown.appeared || shown.outcome == .purchased ? shown : nil
     }
 
     private func show(

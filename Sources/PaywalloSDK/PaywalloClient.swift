@@ -26,7 +26,7 @@ public final class PaywalloClient {
     private var metaBridge = MetaBridge.shared
     private var autoEvents = AutoEvents()
     private var localization = Localization.shared
-    private var iapService: IAPService?
+    private(set) var iapService: IAPService?
     private var transactionEmitter: TransactionEmitter?
     private let skanManager = SkanManager()
     private var campaignGateService: CampaignGateService?
@@ -621,6 +621,8 @@ public final class PaywalloClient {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
         await identityManager.deleteUserData()
+        // The cached status of the erased user goes with it.
+        subscriptionManager.setUserId(identityManager.getDistinctId())
         await placementEngine.clear()
     }
 

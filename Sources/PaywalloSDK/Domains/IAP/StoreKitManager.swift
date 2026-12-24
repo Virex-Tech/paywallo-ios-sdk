@@ -60,12 +60,11 @@ public final class StoreKitManager: @unchecked Sendable {
         var options: Set<StoreKit.Product.PurchaseOption> = []
 
         if let distinctId = distinctId {
-            let stripped = stripAnonPrefix(distinctId)
-            if let uuid = UUID(uuidString: stripped), isValidUUIDv4(uuid) {
+            if let uuid = PurchaseLedger.accountToken(for: distinctId) {
                 options.insert(.appAccountToken(uuid))
                 log("appAccountToken set: \(uuid)")
             } else {
-                log("distinctId '\(stripped)' is not a valid UUID v4, skipping appAccountToken")
+                log("distinctId is not a valid UUID v4, skipping appAccountToken")
             }
         }
 
@@ -113,20 +112,22 @@ public final class StoreKitManager: @unchecked Sendable {
     }
 
     #if os(iOS)
-    /// The window of our paywall when one is open (even if not key), else the key window of
-    /// the active scene.
     @MainActor
     private static func sheetWindow() -> UIWindow? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let scene = scenes.first { $0.activationState == .foregroundActive }
-            ?? scenes.first { $0.activationState == .foregroundInactive }
-        guard let windows = scene?.windows.filter({ !$0.isHidden }) else { return nil }
-        #if canImport(WebKit)
-        if let paywall = windows.first(where: { topController(in: $0) is PlacementViewController }) {
-            return paywall
-        }
-        #endif
-        return windows.first { $0.isKeyWindow } ?? windows.first
+        let foreground = scenes.filter { $0.activationState == .foregroundActive }
+            + scenes.filter { $0.activationState == .foregroundInactive }
+        return anchorWindow(
+            in: foreground.map { $0.windows.filter { !$0.isHidden } },
+            hasPaywall: { window in
+                #if canImport(WebKit)
+                return topController(in: window) is PlacementViewController
+                #else
+                return false
+                #endif
+            },
+            isKey: { $0.isKeyWindow }
+        )
     }
 
     @MainActor
@@ -139,9 +140,24 @@ public final class StoreKitManager: @unchecked Sendable {
     }
     #endif
 
+    /// The window of our paywall, in whichever scene it is (even if not key); else the key
+    /// window of the first scene. `scenes`: the windows of each foreground scene, active first.
+    @MainActor
+    static func anchorWindow<Window>(
+        in scenes: [[Window]], hasPaywall: (Window) -> Bool, isKey: (Window) -> Bool
+    ) -> Window? {
+        if let paywall = scenes.joined().first(where: hasPaywall) { return paywall }
+        let windows = scenes.first ?? []
+        return windows.first(where: isKey) ?? windows.first
+    }
+
     // MARK: - Finish Transaction
 
     public func finishTransaction(_ transaction: StoreKit.Transaction) async {
+        await finishOnce(transaction)
+    }
+
+    func finishOnce(_ transaction: some VerifiedTransaction) async {
         // Idempotency guard
         guard claimFinish(transaction.id) else {
             log("Transaction \(transaction.id) already finished, skipping")
@@ -233,22 +249,6 @@ public final class StoreKitManager: @unchecked Sendable {
     }
 
     // MARK: - Helpers
-
-    private func stripAnonPrefix(_ distinctId: String) -> String {
-        let prefix = "$paywallo_anon:"
-        if distinctId.hasPrefix(prefix) {
-            return String(distinctId.dropFirst(prefix.count))
-        }
-        return distinctId
-    }
-
-    private func isValidUUIDv4(_ uuid: UUID) -> Bool {
-        // UUID v4: byte 6 has top nibble = 4, byte 8 has top 2 bits = 10
-        let bytes = uuid.uuid
-        let version = (bytes.6 & 0xF0) >> 4
-        let variant = (bytes.8 & 0xC0) >> 6
-        return version == 4 && variant == 2
-    }
 
     // MARK: - Dispose
 

@@ -16,8 +16,8 @@ enum LegacyValidationMigration {
                 await queue.remove(item.id)
                 continue
             }
-            // The old SDK only queued purchases of its own.
-            ledger.markOwned(sale.transactionId)
+            // The old `restore()` queued every active entitlement, others' included.
+            if isOwnPurchase(item.body) { ledger.markOwned(sale.transactionId) }
             if ledger.claim(sale.transactionId) {
                 // Stays on disk for the next launch when nothing could be sent.
                 guard await emit(sale) else {
@@ -30,6 +30,22 @@ enum LegacyValidationMigration {
         }
     }
 
+    /// Only `purchase()` knew the paywall and always sent the price of the product it bought.
+    static func isOwnPurchase(_ body: Data) -> Bool {
+        guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
+              !isRenewal(signedPayload(json["receipt_data"] as? String)) else { return false }
+        return json["paywall_placement"] != nil || json["variant_key"] != nil
+            || ((json["price_local"] as? NSNumber)?.doubleValue ?? 0) > 0
+    }
+
+    private static func isRenewal(_ signed: [String: Any]?) -> Bool {
+        if let reason = signed?["transactionReason"] as? String { return reason == "RENEWAL" }
+        guard let original = signed?["originalTransactionId"] as? String,
+              let id = signed?["transactionId"] as? String else { return false }
+        return original != id
+    }
+
+    /// `nil` for what is not a sale: the request is dropped.
     static func parse(_ body: Data) -> SaleFacts? {
         guard let json = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any],
               let productId = json["product_id"] as? String, !productId.isEmpty,
@@ -60,6 +76,12 @@ enum LegacyValidationMigration {
         }
         sale.isFreeTrial = signed?["offerDiscountType"] as? String == "FREE_TRIAL"
         sale.timestamp = (signed?["purchaseDate"] as? NSNumber)?.doubleValue
+        if isRenewal(signed) { sale.kind = "renewed" }
+        // The server reads a zero amount as the start of a free trial.
+        if !sale.isFreeTrial {
+            if sale.price == 0 { return nil }
+            if sale.fullPrice == 0 { sale.fullPrice = nil }
+        }
         return sale
     }
 

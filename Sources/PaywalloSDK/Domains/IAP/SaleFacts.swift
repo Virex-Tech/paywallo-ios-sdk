@@ -45,7 +45,7 @@ struct SaleFacts: Equatable {
 
     #if canImport(StoreKit)
     @available(iOS 15.0, macOS 12.0, *)
-    init(transaction: StoreKit.Transaction, storeProduct: StoreKit.Product?, cached: Product?) {
+    init(transaction: some VerifiedTransaction, storeProduct: StoreKit.Product?, cached: Product?) {
         productId = transaction.productID
         transactionId = String(transaction.id)
 
@@ -56,19 +56,14 @@ struct SaleFacts: Equatable {
         var isIntroductory = false
 
         if #available(iOS 17.2, macOS 14.2, *) {
-            isFreeTrial = transaction.offer?.paymentMode == .freeTrial
-            isIntroductory = transaction.offer?.type == .introductory
-        } else if transaction.offerType == .introductory {
+            isFreeTrial = transaction.offerPaymentMode == StoreKit.Transaction.Offer.PaymentMode.freeTrial.rawValue
+            isIntroductory = transaction.appliedOfferType == .introductory
+        } else if transaction.appliedOfferType == .introductory {
             isFreeTrial = intro?.paymentMode == .freeTrial || paid == 0
             isIntroductory = true
         }
 
-        var transactionCurrency: String?
-        if #available(iOS 16.0, macOS 13.0, *) {
-            transactionCurrency = transaction.currency?.identifier
-        } else {
-            transactionCurrency = transaction.currencyCode
-        }
+        let transactionCurrency = transaction.currencyIdentifier
         let charged = Self.charge(
             transactionPrice: paid,
             transactionCurrency: transactionCurrency,

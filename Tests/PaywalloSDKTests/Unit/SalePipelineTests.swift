@@ -92,7 +92,7 @@ final class SalePipelineTests: XCTestCase {
     }
 
     private func until(_ condition: () async -> Bool) async {
-        for _ in 0..<400 {
+        for _ in 0..<2_000 {
             if await condition() { return }
             try? await Task.sleep(nanoseconds: 5_000_000)
         }
@@ -344,6 +344,7 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         static var active = false
         static var hits = 0
         static var subscription = "null"
+        static var failing = false
 
         override class func canInit(with request: URLRequest) -> Bool { true }
         override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -351,6 +352,10 @@ final class SubscriptionAfterSaleTests: XCTestCase {
 
         override func startLoading() {
             Self.hits += 1
+            if Self.failing {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
             let body = Data(#"{"data":{"has_active_subscription":\#(Self.active),"subscription":\#(Self.subscription)}}"#.utf8)
             let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: [:])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -367,6 +372,7 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         StatusStub.active = false
         StatusStub.hits = 0
         StatusStub.subscription = "null"
+        StatusStub.failing = false
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StatusStub.self]
         api = ApiClient(httpClient: HttpClient(
@@ -428,19 +434,99 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         XCTAssertEqual(status?.status.hasActiveSubscription, false)
     }
 
+    private func settled(_ condition: () -> Bool) async throws {
+        // Waits for the condition; the limit only stops a test that will never pass.
+        for _ in 0..<12_000 where !condition() { try await Task.sleep(nanoseconds: 5_000_000) }
+        XCTAssertTrue(condition())
+    }
+
     func testASaleRecordedByTheServiceArmsTheWindow() async throws {
         let service = IAPService(apiClient: api, debug: false)
         service.keepFresh(manager)
 
         service.onSaleSettled?(true)
-        for _ in 0..<200 where StatusStub.hits == 0 { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await settled { StatusStub.hits > 0 && !manager.isRefreshing }
         XCTAssertEqual(StatusStub.hits, 1, "the sale refreshes the status")
-        try await Task.sleep(nanoseconds: 100_000_000)
         StatusStub.active = true
 
         let status = await manager.statusIfKnown()
 
         XCTAssertEqual(status?.status.hasActiveSubscription, true)
+    }
+
+    func testRefreshesAskedTogetherShareTheRequests() async {
+        await withTaskGroup(of: Void.self) { group in
+            for _ in 0..<30 { group.addTask { [manager] in await manager!.refresh() } }
+        }
+
+        XCTAssertLessThanOrEqual(StatusStub.hits, 2)
+        XCTAssertGreaterThanOrEqual(StatusStub.hits, 1)
+    }
+
+    // MARK: - Across launches
+
+    private func launch(_ user: String) -> SubscriptionManager {
+        let next = SubscriptionManager()
+        next.initialize(SubscriptionManagerConfig(serverUrl: "https://api.test.com", appKey: "pk"))
+        next.setApiClient(api)
+        next.setUserId(user)
+        return next
+    }
+
+    private func subscription(expiring: String) -> String {
+        #"{"product_id":"p","status":"active","expires_at":"\#(expiring)","platform":"ios","#
+            + #""auto_renew_enabled":true,"in_grace_period":false}"#
+    }
+
+    func testTheFirstIdOfALaunchKeepsTheActiveAnswer() async throws {
+        let user = "cold-\(UUID().uuidString)"
+        StatusStub.active = true
+        StatusStub.subscription = subscription(expiring: "2099-01-01T00:00:00Z")
+        _ = await launch(user).getSubscriptionStatus()
+        StatusStub.failing = true
+
+        let second = launch(user)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let known = await second.statusIfKnown()
+        let active = await second.hasActiveSubscription()
+
+        XCTAssertEqual(known?.status.hasActiveSubscription, true)
+        XCTAssertTrue(active)
+    }
+
+    func testAnInactiveOfAnEarlierLaunchIsNoAnswer() async {
+        let user = "cold-\(UUID().uuidString)"
+        _ = await launch(user).getSubscriptionStatus()
+        StatusStub.failing = true
+
+        let known = await launch(user).statusIfKnown()
+
+        XCTAssertNil(known)
+    }
+
+    func testAChangeOfUserStillClearsTheCache() async throws {
+        let user = "first-\(UUID().uuidString)"
+        StatusStub.active = true
+        let first = launch(user)
+        _ = await first.getSubscriptionStatus()
+        first.setUserId("second-\(UUID().uuidString)")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        StatusStub.failing = true
+
+        first.setUserId(user)
+        let known = await first.statusIfKnown()
+
+        XCTAssertNil(known)
+    }
+
+    func testTheUserChangesWhileStatusesAreRefreshed() async {
+        await withTaskGroup(of: Void.self) { group in
+            for index in 0..<40 {
+                group.addTask { [manager] in manager!.setUserId("u\(index % 3)") }
+                group.addTask { [manager] in await manager!.onPurchaseComplete() }
+                group.addTask { [manager] in _ = await manager!.statusIfKnown() }
+            }
+        }
     }
 
     func testUnknownStatusKeepsTheAnswer() throws {

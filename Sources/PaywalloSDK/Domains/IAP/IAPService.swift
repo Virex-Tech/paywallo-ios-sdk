@@ -17,6 +17,8 @@ struct IncomingTransaction {
     var finish: () async -> Void
     /// `ownershipType == .purchased`. Access from a family, organization or group is not a sale.
     var isOwnPurchase = true
+    /// Set by whoever started the purchase; StoreKit keeps it on every transaction of it.
+    var appAccountToken: UUID?
 }
 #endif
 
@@ -60,6 +62,18 @@ public final class IAPService: @unchecked Sendable {
         }
         #endif
         return []
+    }
+
+    /// The sheet of a product `productLookup` returned, answering with a `VerifiedTransaction`;
+    /// `nil` when the store sent none.
+    var storeSheet: @Sendable (Any, String?) async throws -> (transaction: Any, jws: String)? = { product, distinctId in
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *), let product = product as? StoreKit.Product {
+            return try await StoreKitManager.shared.purchase(product, distinctId: distinctId)
+                .map { ($0.transaction, $0.jwsRepresentation) }
+        }
+        #endif
+        return nil
     }
 
     // Max retry attempts for loadProducts server enrichment
@@ -358,7 +372,7 @@ public final class IAPService: @unchecked Sendable {
         variantId: String?
     ) async -> PurchaseResult {
         // Find StoreKit product
-        let found: StoreKit.Product?
+        let found: Any?
         do {
             found = try await lookUp(productId, timeoutMs: storeTimeoutMs)
         } catch {
@@ -374,24 +388,26 @@ public final class IAPService: @unchecked Sendable {
             return PurchaseResult(success: false, error: error)
         }
 
-        setPurchaseKind(token, isConsumable: storeProduct.type == .consumable)
+        let product = storeProduct as? StoreKit.Product
+        setPurchaseKind(token, isConsumable: product.map { $0.type == .consumable } ?? true)
 
         // Written before the sheet opens: if the app dies before the result comes back, the
         // redelivered transaction is still recognised as this new sale.
         ledger.recordIntent(productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId)
 
         // Perform StoreKit purchase
-        let transaction: StoreKit.Transaction
+        let transaction: any VerifiedTransaction
         let jwsRepresentation: String
         do {
-            guard let outcome = try await StoreKitManager.shared.purchase(storeProduct, distinctId: distinctId) else {
-                ledger.clearAttempt(productId)
+            guard let outcome = try await storeSheet(storeProduct, distinctId),
+                  let verified = outcome.transaction as? any VerifiedTransaction else {
+                ledger.markFailed(productId)
                 let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "No transaction returned.")
                 transactionEmitter?.emitTransactionFailed(productId: productId, error: "no_transaction_returned", paywallId: paywallId)
                 return PurchaseResult(success: false, error: error)
             }
-            transaction = outcome.transaction
-            jwsRepresentation = outcome.jwsRepresentation
+            transaction = verified
+            jwsRepresentation = outcome.jws
         } catch let purchaseError as PurchaseError {
             return failed(purchaseError, productId: productId, paywallId: paywallId)
         } catch {
@@ -407,10 +423,10 @@ public final class IAPService: @unchecked Sendable {
             platform: .ios
         )
 
-        let sale = SaleFacts(transaction: transaction, storeProduct: storeProduct, cached: getProduct(productId))
+        let sale = SaleFacts(transaction: transaction, storeProduct: product, cached: getProduct(productId))
         // Recording the event is local, so the buyer does not wait for the network here.
         await settleDirect(sale, distinctId: distinctId, paywallId: paywallId, variantId: variantId) {
-            await StoreKitManager.shared.finishTransaction(transaction)
+            await StoreKitManager.shared.finishOnce(transaction)
         }
 
         return PurchaseResult(success: true, purchase: purchase)
@@ -423,7 +439,7 @@ public final class IAPService: @unchecked Sendable {
             ledger.markPending(productId)
             return PurchaseResult(success: false, pending: true)
         }
-        ledger.clearAttempt(productId)
+        ledger.markFailed(productId)
         transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
         return PurchaseResult(success: false, error: error)
     }
@@ -457,7 +473,7 @@ public final class IAPService: @unchecked Sendable {
     ) async -> Bool {
         // A refund or cancellation shares the id of the sale it undoes.
         let undoes = sale.kind.flatMap { $0 == "renewed" ? nil : $0 }
-        let key = undoes.map { "\($0):\(sale.transactionId)" } ?? sale.transactionId
+        let key = ledgerKey(sale.kind, sale.transactionId)
         if ledger.claim(key) {
             let sent = await transactionEmitter?.emitSale(sale, paywallId: paywallId, variantId: variantId) ?? false
             guard sent else {
@@ -470,6 +486,11 @@ public final class IAPService: @unchecked Sendable {
         guard ledger.wasEmitted(key) else { return false }
         await finish()
         return true
+    }
+
+    private func ledgerKey(_ kind: String?, _ transactionId: String) -> String {
+        guard let kind, kind != "renewed" else { return transactionId }
+        return "\(kind):\(transactionId)"
     }
 
     func migrateLegacyValidations() async {
@@ -485,11 +506,9 @@ public final class IAPService: @unchecked Sendable {
     }
 
     @available(iOS 15.0, macOS 12.0, *)
-    private func incoming(_ transaction: StoreKit.Transaction, type: TransactionUpdateType) -> IncomingTransaction {
+    func incoming<T: VerifiedTransaction>(_ transaction: T, type: TransactionUpdateType) -> IncomingTransaction {
         var isPurchase = transaction.originalID == transaction.id
-        if #available(iOS 17.0, macOS 14.0, *) {
-            isPurchase = isPurchase || transaction.reason == .purchase
-        }
+        isPurchase = isPurchase || transaction.isPurchaseReason
         let productId = transaction.productID
         return IncomingTransaction(
             productId: productId,
@@ -503,13 +522,14 @@ public final class IAPService: @unchecked Sendable {
                     transaction: transaction, storeProduct: storeProduct, cached: self?.getProduct(productId)
                 )
             },
-            finish: { await StoreKitManager.shared.finishTransaction(transaction) },
-            isOwnPurchase: transaction.ownershipType == .purchased
+            finish: { await StoreKitManager.shared.finishOnce(transaction) },
+            isOwnPurchase: transaction.ownershipType == .purchased,
+            appAccountToken: transaction.appAccountToken
         )
     }
 
     @available(iOS 15.0, macOS 12.0, *)
-    private func lookUp(_ productId: String, timeoutMs: Int) async throws -> StoreKit.Product? {
+    private func lookUp(_ productId: String, timeoutMs: Int) async throws -> Any? {
         let box = DeadlineBox<Result<[Any], Error>>()
         let lookup = productLookup
         await withDeadline(timeoutMs: timeoutMs) {
@@ -522,13 +542,13 @@ public final class IAPService: @unchecked Sendable {
         guard let result = box.value else {
             throw PurchaseErrorFactory.create(PurchaseErrorCode.storeError, message: "The store did not answer in time.")
         }
-        return try result.get().first as? StoreKit.Product
+        return try result.get().first
     }
 
     /// The catalog only completes what the transaction lacks: never worth a long wait.
     @available(iOS 15.0, macOS 12.0, *)
     func catalogProduct(_ productId: String) async -> StoreKit.Product? {
-        try? await lookUp(productId, timeoutMs: Self.catalogTimeoutMs)
+        (try? await lookUp(productId, timeoutMs: Self.catalogTimeoutMs)) as? StoreKit.Product
     }
 
     /// The SDK only finishes what it started; the rest is recorded once and stays open for
@@ -540,19 +560,29 @@ public final class IAPService: @unchecked Sendable {
 
         let emitted = ledger.wasEmitted(update.transactionId)
         // The open purchase is looked at first: it may arrive already expired or refunded.
-        let intent = ledger.intent(productId: update.productId, purchaseDate: update.purchaseDate)
+        // Taken before any `await`, so a second delivery cannot answer it too.
+        let intent = reserveIntent(for: update)
         if intent != nil { ledger.markOwned(update.transactionId) }
         let finish = ledger.isOwned(update.transactionId) ? update.finish : {}
 
         // Died between recording and forgetting the purchase: it is not open anymore.
         if emitted, intent != nil { ledger.clearIntent(update.productId) }
 
+        // Redelivered and already recorded: nothing to look up.
+        if emitted || intent == nil, ledger.wasEmitted(ledgerKey(update.type.rawValue, update.transactionId)) {
+            await finish()
+            return
+        }
+
         if !emitted, intent != nil || (update.type == .renewed && update.isPurchase) {
             var sale = await update.facts()
             sale.distinctId = intent?.distinctId
             let finishSale = update.type == .renewed ? finish : {}
             guard await settle(sale, paywallId: intent?.paywallId, variantId: intent?.variantId, finish: finishSale)
-            else { return }
+            else {
+                ledger.releaseIntent(update.transactionId)
+                return
+            }
             if intent != nil {
                 ledger.clearIntent(update.productId)
                 currentApprovalObservers().forEach { $0(update.productId) }
@@ -565,17 +595,35 @@ public final class IAPService: @unchecked Sendable {
         await settle(facts, paywallId: nil, variantId: nil, finish: finish)
     }
 
+    /// A renewal never answers a purchase the user started.
+    private func reserveIntent(for transaction: IncomingTransaction) -> PurchaseLedger.Intent? {
+        guard transaction.isPurchase else { return nil }
+        return ledger.reserveIntent(
+            productId: transaction.productId,
+            purchaseDate: transaction.purchaseDate,
+            accountToken: transaction.appAccountToken,
+            transactionId: transaction.transactionId
+        )
+    }
+
     /// An active entitlement seen by `restore()`: only an open purchase of ours is emitted
     /// there; a transaction without its event is left for `Transaction.updates`.
     func settleRestored(_ transaction: IncomingTransaction) async {
         guard transaction.isOwnPurchase else { return }
         let id = transaction.transactionId
-        if let intent = ledger.intent(productId: transaction.productId, purchaseDate: transaction.purchaseDate) {
+        if let intent = reserveIntent(for: transaction) {
             ledger.markOwned(id)
+            if ledger.wasEmitted(id) {
+                ledger.clearIntent(transaction.productId)
+                await transaction.finish()
+                return
+            }
             var sale = await transaction.facts()
             sale.distinctId = intent.distinctId
             if await settle(sale, paywallId: intent.paywallId, variantId: intent.variantId, finish: transaction.finish) {
                 ledger.clearIntent(transaction.productId)
+            } else {
+                ledger.releaseIntent(id)
             }
         } else if ledger.wasEmitted(id), ledger.isOwned(id) {
             await transaction.finish()

@@ -139,13 +139,14 @@ final class IAPValidationTests: XCTestCase {
         XCTAssertTrue(ledger.matchesIntent(productId: "p", purchaseDate: Date()))
     }
 
-    func testCancelledPurchase_clearsIntent() {
+    func testCancelledPurchase_keepsIntentForAnHour() {
         ledger.recordIntent("p")
 
         let result = service.failed(PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled), productId: "p", paywallId: nil)
 
         XCTAssertEqual(result.error?.userCancelled, true)
-        XCTAssertFalse(ledger.matchesIntent(productId: "p", purchaseDate: Date()))
+        XCTAssertTrue(ledger.matchesIntent(productId: "p", purchaseDate: Date()))
+        XCTAssertFalse(ledger.matchesIntent(productId: "p", purchaseDate: Date(timeIntervalSinceNow: 2 * 3600)))
     }
 
     func testIntent_doesNotMatchAnOlderTransaction() {

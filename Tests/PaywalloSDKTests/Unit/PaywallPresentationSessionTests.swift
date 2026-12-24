@@ -35,6 +35,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
     private var abandoned = 0
     private var finished: [Bool] = []
     private var appleProductId: String? = "pro.month"
+    private var awaitedProductId: String?
 
     private func start() -> (PaywallPresentationSession, Task<CloseOutcome, Never>) {
         var request = PresentRequest(
@@ -50,6 +51,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
             tracking: .init(placement: "p", campaignId: "c", audienceId: "a", epoch: 1, variantId: "v")
         )
         request.deadline = deadline
+        request.awaitedProductId = awaitedProductId
         var dependencies = PresentationDependencies(
             loadStoreProducts: { [storeHasProduct] _ in
                 guard storeHasProduct else { return [] }
@@ -176,6 +178,35 @@ final class PaywallPresentationSessionTests: XCTestCase {
         XCTAssertEqual(surface.notices.count, 1)
         XCTAssertFalse(surface.dismissed)
         approve?("pro.month")
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .purchased)
+    }
+
+    func testAChargeAfterACancelClosesAsPurchased() async {
+        for status in [PaywallPurchaseStatus.cancelled, .failed] {
+            surface = FakeSurface()
+            approve = nil
+            purchaseStatus = status
+            let (session, result) = start()
+            await open(session)
+            session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+            await until { approve != nil }
+
+            approve?("pro.month")
+
+            let outcome = await result.value
+            XCTAssertEqual(outcome, .purchased)
+        }
+    }
+
+    func testTheOfferOverACancelledPurchaseClosesWhenItIsCharged() async {
+        awaitedProductId = "pro.month"
+        let (session, result) = start()
+        await open(session)
+        await until { approve != nil }
+
+        approve?("pro.month")
+
         let outcome = await result.value
         XCTAssertEqual(outcome, .purchased)
     }

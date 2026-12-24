@@ -57,6 +57,19 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   pré-carregada.
 - A folha de compra é ancorada na tela (`purchase(confirmIn:)` a partir do iOS 17); sem
   âncora a compra pode ficar pendente para sempre no iOS 27.
+- Renovação não é mais atribuída à compra em aberto, e cada compra responde a uma única
+  transação.
+- Compra que a loja devolve como cancelada ou com erro e cobra em seguida (até 1 h) é
+  registrada como do comprador, e o paywall aberto fecha como comprado.
+- Tentativa sem resposta da loja vale 24 h (compra pendente segue com 30 dias), e uma
+  transação com outro `appAccountToken` não é atribuída a ela.
+- O status "ativo" guardado sobrevive à reabertura do app, inclusive sem rede; um
+  "sem assinatura" de uma abertura anterior não é usado como resposta. `deleteUserData()`
+  descarta o status guardado.
+- Validação antiga de renovação sai como `renewed`; valor zero que não é teste grátis não
+  é enviado.
+- iPad com várias cenas: a folha de compra é ancorada na cena do paywall.
+- Menos consultas de status na abertura, e sem corrida na troca de usuário.
 
 ## [2.11.0] - 2026-12-21
 

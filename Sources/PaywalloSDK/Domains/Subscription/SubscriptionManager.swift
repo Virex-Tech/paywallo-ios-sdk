@@ -25,7 +25,14 @@ public final class SubscriptionManager: @unchecked Sendable {
     private var apiClient: ApiClient?
     private var cache: SubscriptionCache
     private var listeners: [UUID: SubscriptionListener] = [:]
+    /// `userId`, `lastSaleAt`, `answeredKeys` and the refresh in flight are reached from any
+    /// thread: under `lock`.
+    private let lock = NSLock()
     private var userId: String?
+    /// Keys the server answered in this process.
+    private var answeredKeys: Set<String> = []
+    private var refreshTask: Task<Void, Never>?
+    private var refreshAgain = false
     /// Until the store notification reaches the server, "inactive" may be wrong.
     private static let saleGraceSeconds: TimeInterval = 10 * 60
     private var lastSaleAt: Date?
@@ -42,9 +49,19 @@ public final class SubscriptionManager: @unchecked Sendable {
         self.apiClient = client
     }
 
-    private var cacheKey: String {
+    private func locked<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
+    private static func key(_ userId: String?) -> String {
         userId ?? "__anonymous__"
     }
+
+    private var currentUserId: String? { locked { userId } }
+
+    private var cacheKey: String { Self.key(currentUserId) }
 
     public func initialize(_ config: SubscriptionManagerConfig) {
         self.config = config
@@ -54,11 +71,25 @@ public final class SubscriptionManager: @unchecked Sendable {
     }
 
     public func setUserId(_ userId: String?) {
-        if self.userId != userId {
+        let changedUser = locked {
+            guard self.userId != userId else { return false }
+            // The first id of a launch is not a change of user: its cache stays.
+            let changed = self.userId != nil
             self.userId = userId
-            lastSaleAt = nil
-            Task { await cache.invalidateAll() }
+            if changed {
+                lastSaleAt = nil
+                answeredKeys = []
+            }
+            return changed
         }
+        if changedUser { Task { await cache.invalidateAll() } }
+    }
+
+    /// From an earlier launch only an "active" that has not lapsed is still an answer.
+    private func usable(_ cached: CachedSubscription, _ key: String) -> Bool {
+        if locked({ answeredKeys.contains(key) }) { return true }
+        return cached.data.hasActiveSubscription
+            && !cached.data.isLapsed(confirmedAt: cached.cachedAt, now: now())
     }
 
     public func hasActiveSubscription(forceRefresh: Bool = false) async -> Bool {
@@ -76,20 +107,22 @@ public final class SubscriptionManager: @unchecked Sendable {
             return emptyStatus()
         }
 
+        let userId = currentUserId
+        let key = Self.key(userId)
         if !forceRefresh {
-            if let cached = await cache.get(cacheKey), !cached.isStale {
+            if let cached = await cache.get(key), !cached.isStale, usable(cached, key) {
                 return cached.data
             }
         }
 
         do {
-            let status = try await fetchSubscriptionStatus()
-            await remember(status)
+            let status = try await fetchSubscriptionStatus(userId)
+            await remember(status, userId: userId)
             return status
         } catch {
             log("Failed to fetch subscription status", error)
 
-            if let cached = await cache.get(cacheKey) {
+            if let cached = await cache.get(key), usable(cached, key) {
                 return cached.data
             }
 
@@ -101,26 +134,36 @@ public final class SubscriptionManager: @unchecked Sendable {
     /// A cached "active" that expired since is asked again, and stands if the server is mute.
     func statusIfKnown() async -> ConfirmedSubscription? {
         guard config != nil else { return nil }
+        let userId = currentUserId
+        let key = Self.key(userId)
         var fallback: ConfirmedSubscription?
-        if let cached = await cache.get(cacheKey), !cached.isStale {
+        if let cached = await cache.get(key), !cached.isStale, usable(cached, key) {
             let known = ConfirmedSubscription(status: cached.data, confirmedAt: cached.cachedAt)
             let lapsed = cached.data.hasActiveSubscription
                 && cached.data.isLapsed(confirmedAt: cached.cachedAt, now: now())
             if !lapsed { return known }
             fallback = known
         }
-        guard let status = try? await fetchSubscriptionStatus() else { return fallback }
+        guard let status = try? await fetchSubscriptionStatus(userId) else { return fallback }
         let confirmedAt = now()
-        await remember(status)
+        await remember(status, userId: userId)
         return ConfirmedSubscription(status: status, confirmedAt: confirmedAt)
     }
 
-    private func remember(_ status: SubscriptionStatusResponse) async {
-        if !status.hasActiveSubscription, let lastSaleAt,
-           now().timeIntervalSince(lastSaleAt) < Self.saleGraceSeconds {
-            return
+    /// `userId`: who the answer is about. One that arrives after the user changed is dropped.
+    private func remember(_ status: SubscriptionStatusResponse, userId: String?) async {
+        let key = Self.key(userId)
+        let keep = locked {
+            guard self.userId == userId else { return false }
+            if !status.hasActiveSubscription, let lastSaleAt,
+               now().timeIntervalSince(lastSaleAt) < Self.saleGraceSeconds {
+                return false
+            }
+            answeredKeys.insert(key)
+            return true
         }
-        await cache.set(cacheKey, data: status)
+        guard keep else { return }
+        await cache.set(key, data: status)
         notifyListeners(status)
     }
 
@@ -170,15 +213,42 @@ public final class SubscriptionManager: @unchecked Sendable {
     /// Drops the cached status. The server may not know the purchase yet, so an "inactive"
     /// answer in the next 10 minutes is not cached.
     public func onPurchaseComplete() async {
-        lastSaleAt = now()
+        locked { lastSaleAt = now() }
         await refresh()
     }
 
-    /// Re-reads the status after something that does not make "inactive" suspicious.
+    /// Re-reads the status after something that does not make "inactive" suspicious. Calls
+    /// that arrive while one is running share a single further request.
     func refresh() async {
-        await cache.invalidate(cacheKey)
-        guard let status = try? await fetchSubscriptionStatus() else { return }
-        await remember(status)
+        let task = locked { () -> Task<Void, Never> in
+            if let running = refreshTask {
+                refreshAgain = true
+                return running
+            }
+            let task = Task { await self.runRefresh() }
+            refreshTask = task
+            return task
+        }
+        await task.value
+    }
+
+    var isRefreshing: Bool { locked { refreshTask != nil } }
+
+    private func runRefresh() async {
+        repeat {
+            let userId = currentUserId
+            await cache.invalidate(Self.key(userId))
+            if let status = try? await fetchSubscriptionStatus(userId) {
+                await remember(status, userId: userId)
+            }
+        } while locked({
+            guard refreshAgain else {
+                refreshTask = nil
+                return false
+            }
+            refreshAgain = false
+            return true
+        })
     }
 
     @discardableResult
@@ -192,7 +262,7 @@ public final class SubscriptionManager: @unchecked Sendable {
 
     // MARK: - Private
 
-    private func fetchSubscriptionStatus() async throws -> SubscriptionStatusResponse {
+    private func fetchSubscriptionStatus(_ userId: String?) async throws -> SubscriptionStatusResponse {
         guard config != nil else {
             return emptyStatus()
         }
