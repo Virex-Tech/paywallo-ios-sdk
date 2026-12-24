@@ -133,6 +133,20 @@ public final class ApiClient {
         )
     }
 
+    /// Re-send of a persisted request: with the app key in use now, not the one it was
+    /// queued with.
+    func repost(url: String, body: Data, headers: [String: String]) async -> (ok: Bool, status: Int) {
+        var headers = headers
+        headers["X-App-Key"] = appKey
+        do {
+            let options = RequestOptions(method: "POST", headers: headers, body: body, skipRetry: true)
+            let response = try await httpClient.requestRaw(path: url, options: options)
+            return (ok: response.ok, status: response.status)
+        } catch {
+            return (ok: false, status: 0)
+        }
+    }
+
     func postDurably(url: String, payload: Data, label: String, queue: PendingRetry = .shared) async -> Bool {
         await PaywalloSDK.postDurably(deps: queueDeps(), queue: queue, url: url, payload: payload, label: label)
     }

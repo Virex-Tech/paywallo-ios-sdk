@@ -106,6 +106,26 @@ open class EventBatcher: EventBatcherProtocol {
         self.disposed = false  // Reset so enqueue works after fullReset + re-init
     }
 
+    /// Posts through `api`; a transaction event only has to reach `queue` to be safe.
+    func connect(
+        to api: ApiClient,
+        queue: PendingRetry = .shared,
+        distinctIdProvider: (() -> String)? = nil,
+        debug: Bool = false
+    ) {
+        initialize(
+            post: { url, body, label, priority in
+                await api.postWithQueue(url: url, payload: body, label: label, priority: priority)
+            },
+            contextProvider: { api.getEventContext() },
+            distinctIdProvider: distinctIdProvider,
+            debug: debug
+        )
+        setDurablePost { url, body, label in
+            await api.postDurably(url: url, payload: body, label: label, queue: queue)
+        }
+    }
+
     /// Write-ahead-only delivery of transaction events. Without it `post` is awaited.
     func setDurablePost(_ post: @escaping (String, Data, String) async -> Bool) {
         durablePost = post

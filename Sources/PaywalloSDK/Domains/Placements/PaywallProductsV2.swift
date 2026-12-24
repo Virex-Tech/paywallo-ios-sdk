@@ -7,7 +7,7 @@ struct PaywallProducts {
     let hasIntroductoryOffer: Bool
     /// UUID → store product id.
     let storeIds: [String: String]
-    /// Some product was found in the store (or the paywall has none).
+    /// Some product was found in the store (or none has a store id here).
     let resolved: Bool
 }
 
@@ -24,6 +24,9 @@ struct StoreProductInfo {
 
 enum PaywallProductsBuilder {
     private static let introKeys = ["freeTrialPeriod", "trialDays", "introductoryPrice", "introductoryPriceValue"]
+    /// The renderer computes these from `priceValue` and `subscriptionPeriod`, the same on
+    /// every platform.
+    private static let perPeriodKeys = ["pricePerDay", "pricePerWeek", "pricePerMonth"]
 
     static func storeIds(_ products: [(id: String, product: ConfigProduct)]) -> [String: String] {
         var ids: [String: String] = [:]
@@ -55,7 +58,7 @@ enum PaywallProductsBuilder {
                 }
                 // The public `Product` carries display text; the renderer wants ISO 8601, and
                 // only for who can actually get the offer.
-                introKeys.forEach { fields[$0] = nil }
+                (introKeys + perPeriodKeys).forEach { fields[$0] = nil }
                 if introOffer != "never", introOffer == "always" || info.isEligibleForIntro {
                     if let period = info.trialPeriod { fields["freeTrialPeriod"] = .string(period) }
                     if let days = info.trialDays { fields["trialDays"] = .number(Double(days)) }
@@ -74,7 +77,7 @@ enum PaywallProductsBuilder {
             products: built,
             hasIntroductoryOffer: introOffer == "always" || (introOffer != "never" && eligible),
             storeIds: ids,
-            resolved: products.isEmpty || found
+            resolved: ids.isEmpty || found
         )
     }
 }

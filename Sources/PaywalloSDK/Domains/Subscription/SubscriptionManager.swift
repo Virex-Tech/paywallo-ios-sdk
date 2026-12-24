@@ -26,6 +26,10 @@ public final class SubscriptionManager: @unchecked Sendable {
     private var cache: SubscriptionCache
     private var listeners: [UUID: SubscriptionListener] = [:]
     private var userId: String?
+    /// Until the store notification reaches the server, "inactive" may be wrong.
+    private static let saleGraceSeconds: TimeInterval = 10 * 60
+    private var lastSaleAt: Date?
+    var now: () -> Date = Date.init
 
     public init(cache: SubscriptionCache = SubscriptionCache()) {
         self.cache = cache
@@ -52,6 +56,7 @@ public final class SubscriptionManager: @unchecked Sendable {
     public func setUserId(_ userId: String?) {
         if self.userId != userId {
             self.userId = userId
+            lastSaleAt = nil
             Task { await cache.invalidateAll() }
         }
     }
@@ -79,8 +84,7 @@ public final class SubscriptionManager: @unchecked Sendable {
 
         do {
             let status = try await fetchSubscriptionStatus()
-            await cache.set(cacheKey, data: status)
-            notifyListeners(status)
+            await remember(status)
             return status
         } catch {
             log("Failed to fetch subscription status", error)
@@ -94,15 +98,30 @@ public final class SubscriptionManager: @unchecked Sendable {
     }
 
     /// Fresh cache or server; `nil` when unknown, so an error is never read as "inactive".
-    func statusIfKnown() async -> SubscriptionStatusResponse? {
+    /// A cached "active" that expired since is asked again, and stands if the server is mute.
+    func statusIfKnown() async -> ConfirmedSubscription? {
         guard config != nil else { return nil }
+        var fallback: ConfirmedSubscription?
         if let cached = await cache.get(cacheKey), !cached.isStale {
-            return cached.data
+            let known = ConfirmedSubscription(status: cached.data, confirmedAt: cached.cachedAt)
+            let lapsed = cached.data.hasActiveSubscription
+                && cached.data.isLapsed(confirmedAt: cached.cachedAt, now: now())
+            if !lapsed { return known }
+            fallback = known
         }
-        guard let status = try? await fetchSubscriptionStatus() else { return nil }
+        guard let status = try? await fetchSubscriptionStatus() else { return fallback }
+        let confirmedAt = now()
+        await remember(status)
+        return ConfirmedSubscription(status: status, confirmedAt: confirmedAt)
+    }
+
+    private func remember(_ status: SubscriptionStatusResponse) async {
+        if !status.hasActiveSubscription, let lastSaleAt,
+           now().timeIntervalSince(lastSaleAt) < Self.saleGraceSeconds {
+            return
+        }
         await cache.set(cacheKey, data: status)
         notifyListeners(status)
-        return status
     }
 
     public func restorePurchases() async throws -> SubscriptionStatusResponse {
@@ -149,12 +168,17 @@ public final class SubscriptionManager: @unchecked Sendable {
     }
 
     /// Drops the cached status. The server may not know the purchase yet, so an "inactive"
-    /// answer right after it is not cached.
+    /// answer in the next 10 minutes is not cached.
     public func onPurchaseComplete() async {
+        lastSaleAt = now()
+        await refresh()
+    }
+
+    /// Re-reads the status after something that does not make "inactive" suspicious.
+    func refresh() async {
         await cache.invalidate(cacheKey)
-        guard let status = try? await fetchSubscriptionStatus(), status.hasActiveSubscription else { return }
-        await cache.set(cacheKey, data: status)
-        notifyListeners(status)
+        guard let status = try? await fetchSubscriptionStatus() else { return }
+        await remember(status)
     }
 
     @discardableResult

@@ -20,6 +20,12 @@ final class PaywallSession {
     private let feature: (() -> Void)?
 
     private var replacement: Task<Shown?, Never>?
+    /// The replacement took the open paywall off the screen: its result is the one awaited.
+    private var swapping = false
+    /// Changes when the user goes back to buying, which drops a replacement still loading.
+    private var replacementRound = 0
+    /// The paywall gave up on a running purchase: no exit offer over it.
+    private var abandonedPurchase = false
     private var closed = false
     private var cancelled = false
     private var presented = false
@@ -49,9 +55,10 @@ final class PaywallSession {
         let first = await show(snapshot, match, placement, primary: true)
         closed = true
         var final = first
-        if let replaced = await replacement?.value {
+        // A replacement still loading is not waited for.
+        if swapping, let replaced = await replacement?.value {
             final = replaced
-        } else if first.outcome == .declined, !cancelled {
+        } else if first.appeared, first.outcome == .declined, !cancelled, !abandonedPurchase {
             // `$paywall_decline` itself comes from the presenter.
             final = await showAutomatic("paywall_decline", [:], stillWanted: { !self.cancelled }) ?? first
         }
@@ -70,13 +77,22 @@ final class PaywallSession {
     /// Offer that replaces the open paywall (abandoned/failed purchase, custom placement).
     func replace(_ placement: String, _ params: [String: JSONValue]) {
         guard !closed, replacement == nil else { return }
+        let round = replacementRound
         replacement = Task { [weak self] () -> Shown? in
             guard let self else { return nil }
-            let shown = await self.showAutomatic(placement, params, stillWanted: { !self.closed })
+            let shown = await self.showAutomatic(placement, params, stillWanted: {
+                !self.closed && round == self.replacementRound
+            })
             // Nothing to show: a later trigger may still try.
-            if shown == nil { self.replacement = nil }
+            if shown == nil, round == self.replacementRound { self.replacement = nil }
             return shown
         }
+    }
+
+    private func dropLoadingReplacement() {
+        guard !swapping else { return }
+        replacementRound += 1
+        replacement = nil
     }
 
     /// `nil` when the offer did not get on screen: what counts is the last paywall seen.
@@ -88,7 +104,8 @@ final class PaywallSession {
         let snapshot = await engine.takeSnapshot(
             config, placement: placement, params: params, needsSubscription: !campaigns.isEmpty
         )
-        let current = snapshot.generation == runtime.store.generation
+        // The generation of the original `register`: after a `reset()` nothing is written.
+        let current = self.snapshot.generation == runtime.store.generation
         if current { runtime.store.recordOccurrence(placement, at: snapshot.context.now) }
         if campaigns.isEmpty { return nil }
         guard let match = PlacementDecision.match(campaigns, snapshot, runtime.store) else {
@@ -108,6 +125,7 @@ final class PaywallSession {
         if !closed {
             // The user went back to buying: nothing covers that.
             if presenter.isBusy { return nil }
+            swapping = true
             presenter.dismiss()
         }
         await waitUntilFree()
@@ -144,7 +162,7 @@ final class PaywallSession {
         _ request: PresentRequest, _ snapshot: PlacementSnapshot, _ match: PlacementMatch, primary: Bool
     ) async -> Shown {
         let visible = VisibleFlag()
-        let events = events(match, snapshot.generation, visible: visible, primary: primary)
+        let events = events(match, self.snapshot.generation, visible: visible, primary: primary)
         let outcome = await presenter.present(request, events: events)
         return Shown(outcome: outcome, gated: isGated(snapshot, match), appeared: visible.value)
     }
@@ -158,7 +176,7 @@ final class PaywallSession {
     private func events(
         _ match: PlacementMatch, _ generation: Int, visible: VisibleFlag, primary: Bool
     ) -> PresentEvents {
-        PresentEvents(
+        var events = PresentEvents(
             onVisible: { [self] in
                 guard !visible.value else { return }
                 visible.value = true
@@ -176,6 +194,7 @@ final class PaywallSession {
                 if primary { self?.replace(name, params) }
             },
             onUserAttributes: { [runtime] attributes in
+                guard generation == runtime.store.generation else { return }
                 var primitives: [String: AnyCodable] = [:]
                 for (key, value) in attributes where value.arrayValue == nil && value.objectValue == nil {
                     primitives[key] = AnyCodable(value.foundation)
@@ -186,6 +205,13 @@ final class PaywallSession {
                 if primary { self?.replace(trigger, ["productId": .string(productId)]) }
             }
         )
+        guard primary else { return events }
+        events.onStoreStart = { [weak self] in self?.dropLoadingReplacement() }
+        events.onFinish = { [weak self] storeStillBusy in
+            self?.closed = true
+            if storeStillBusy { self?.abandonedPurchase = true }
+        }
+        return events
     }
 
     /// The table of CONTRATO §4.

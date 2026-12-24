@@ -14,6 +14,16 @@ protocol PaywallSurface: AnyObject {
 
 enum PaywallPurchaseStatus: Equatable {
     case purchased, cancelled, pending, failed
+
+    init(_ result: PurchaseResult) {
+        if result.success {
+            self = .purchased
+        } else if result.pending {
+            self = .pending
+        } else {
+            self = result.error?.userCancelled == true ? .cancelled : .failed
+        }
+    }
 }
 
 /// What one presentation needs from the SDK and the system.
@@ -21,6 +31,8 @@ struct PresentationDependencies {
     var loadStoreProducts: ([String]) async -> [StoreProductInfo]
     var purchase: (_ storeProductId: String, _ paywallId: String, _ variantId: String) async -> PaywallPurchaseStatus
     var restore: () async -> Bool
+    /// The paywall closed while the purchase was still running.
+    var abandonPurchase: () -> Void = {}
     /// Calls back with the store product id of a pending purchase that got approved.
     var onPurchaseApproved: (@escaping (String) -> Void) -> () -> Void
     var track: (String, [String: AnyCodable]) -> Void
@@ -30,6 +42,8 @@ struct PresentationDependencies {
     var requestPermission: (String) async -> String = { _ in "unsupported" }
     var language: () -> (current: String, fallback: String)
     var loadTimeoutMs = 10_000
+    /// Longest a close waits for a running purchase or restore.
+    var closeTimeoutMs = 15_000
 }
 
 /// One presentation, from `present` to its result. No UIKit here, so it is testable.
@@ -49,6 +63,8 @@ final class PaywallPresentationSession {
     private var dataRequested = false
     private var dataSent = false
     private(set) var isBusy = false
+    private var isPurchasing = false
+    private var closeTimer: Task<Void, Never>?
     /// A close asked for while a purchase or restore was running.
     private var deferred: CloseOutcome?
     private var reloaded = false
@@ -140,11 +156,31 @@ final class PaywallPresentationSession {
         // The charge may still go through: decide once the store answered.
         if isBusy, result != .purchased, result != .restored {
             deferred = result
+            startCloseTimer()
             return
         }
+        close(result)
+    }
+
+    /// Nobody stays stuck behind a store that does not answer. The sale, if it still comes,
+    /// is recorded by `IAPService` with the paywall gone.
+    private func startCloseTimer() {
+        guard closeTimer == nil else { return }
+        let timeout = dependencies.closeTimeoutMs
+        closeTimer = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(timeout) * 1_000_000)
+            guard !Task.isCancelled, let self, let deferred = self.deferred, self.outcome == nil else { return }
+            if self.isPurchasing { self.dependencies.abandonPurchase() }
+            self.close(deferred)
+        }
+    }
+
+    private func close(_ result: CloseOutcome) {
         outcome = result
         loadTimer?.cancel()
+        closeTimer?.cancel()
         stopWatching?()
+        events.onFinish(isBusy)
         trackClose(result)
         if let continuation {
             self.continuation = nil
@@ -230,6 +266,8 @@ final class PaywallPresentationSession {
     private func purchase(_ productId: String) async {
         guard !isBusy, visibleAt != nil, outcome == nil else { return }
         isBusy = true
+        isPurchasing = true
+        events.onStoreStart()
         send("purchaseState", ["isPurchasing": .bool(true)])
         let storeId = storeIds[productId]
         var status = PaywallPurchaseStatus.failed
@@ -237,7 +275,10 @@ final class PaywallPresentationSession {
             status = await dependencies.purchase(storeId, request.paywallId, request.tracking.variantId)
         }
         isBusy = false
+        isPurchasing = false
         guard outcome == nil else { return }
+        closeTimer?.cancel()
+        closeTimer = nil
         if status == .purchased { return finish(.purchased) }
         if let deferred { return finish(deferred) }
         send("purchaseState", ["isPurchasing": .bool(false)])
@@ -262,10 +303,13 @@ final class PaywallPresentationSession {
     private func restore() async {
         guard !isBusy, visibleAt != nil, outcome == nil else { return }
         isBusy = true
+        events.onStoreStart()
         send("restoreState", ["isRestoring": .bool(true)])
         let restored = await dependencies.restore()
         isBusy = false
         guard outcome == nil else { return }
+        closeTimer?.cancel()
+        closeTimer = nil
         if restored { return finish(.restored) }
         if let deferred { return finish(deferred) }
         send("restoreState", ["isRestoring": .bool(false)])

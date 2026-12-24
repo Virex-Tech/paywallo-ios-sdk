@@ -14,11 +14,11 @@ struct SubscriptionSnapshot: Equatable {
         localProductIds: [String],
         remote: SubscriptionStatusResponse?,
         products: [String: ConfigProduct],
+        confirmedAt: Date? = nil,
         now: Date = Date()
     ) -> SubscriptionSnapshot {
-        let expiry = remote?.subscription?.expiresAt.flatMap { Comparison.isoTime(.string($0)) }
-        let expired = expiry.map { $0 < now.timeIntervalSince1970 * 1000 } ?? false
-        let remoteActive = (remote?.hasActiveSubscription ?? false) && !expired
+        let lapsed = remote?.isLapsed(confirmedAt: confirmedAt, now: now) ?? false
+        let remoteActive = (remote?.hasActiveSubscription ?? false) && !lapsed
 
         var ids = Set(localProductIds)
         if remoteActive, let id = remote?.subscription?.productId { ids.insert(id) }
@@ -36,6 +36,24 @@ struct SubscriptionSnapshot: Equatable {
         }
         snapshot.status = subscriber ? .active : (remote != nil ? .inactive : .unknown)
         return snapshot
+    }
+}
+
+/// The server's answer and when it gave it.
+struct ConfirmedSubscription {
+    let status: SubscriptionStatusResponse
+    let confirmedAt: Date
+}
+
+extension SubscriptionStatusResponse {
+    /// An "active" given after `expires_at` means the server knows about the expiry and kept
+    /// it (renewal on its way, grace period): it holds for 1 hour. One given before stops
+    /// counting at the expiry.
+    func isLapsed(confirmedAt: Date?, now: Date) -> Bool {
+        guard let expiry = subscription?.expiresAt.flatMap({ Comparison.isoTime(.string($0)) }),
+              expiry < now.timeIntervalSince1970 * 1000 else { return false }
+        guard let confirmedAt, confirmedAt.timeIntervalSince1970 * 1000 >= expiry else { return true }
+        return now.timeIntervalSince(confirmedAt) >= 60 * 60
     }
 }
 
@@ -74,12 +92,13 @@ enum PlacementDecision {
         _ audience: ConfigAudience, _ snapshot: PlacementSnapshot, _ store: PlacementStore
     ) -> ConfigVariant? {
         let stored = store.state.assignments[audience.id]
-        return Murmur3.assignVariant(
+        let assigned = Murmur3.assignVariant(
             audience.variants ?? [],
             epoch: audience.epoch,
             stored: stored.map { ($0.epoch, $0.variantId) },
             bucket: Murmur3.bucket(distinctId: snapshot.distinctId, key: "\(audience.id):\(audience.epoch)")
         )
+        return assigned?.isKnown == true ? assigned : nil
     }
 
     /// Audiences in order: entitlement → filter → limit. The first that passes wins.

@@ -1,0 +1,786 @@
+{
+	"description": "Limites, ocorrências e reset (CONTRATO §2 e §4). Tempos em epoch ms. limits: registrar cada item de hits (e repeatHits.times vezes repeatHits.at) como exibição de uma audiência e perguntar se o limite permite mais uma em now. occurrences: registrar events na ordem para o placement 'evento'; record é o estado resultante (balde = floor(ms/3600000)); count null = janela desconhecida; value null = ausente. resets: montar o estado, limpar e conferir. record vazio (total 0) = sem registro.",
+	"limits": [
+		{
+			"name": "sem limite sempre permite",
+			"limit": null,
+			"hits": [1799999999999, 1799999999999, 1799999999999],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "count 0 nunca permite",
+			"limit": {
+				"count": 0,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "sem exibições",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "ever abaixo do count",
+			"limit": {
+				"count": 3,
+				"every": 1,
+				"unit": "ever"
+			},
+			"hits": [1765440000000, 1799999999999],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "ever no count, exibições antigas contam",
+			"limit": {
+				"count": 2,
+				"every": 1,
+				"unit": "ever"
+			},
+			"hits": [1454400000000, 1454486400000],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "ever ignora every",
+			"limit": {
+				"count": 1,
+				"every": 1000,
+				"unit": "ever"
+			},
+			"hits": [1454400000000],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "minute: exibição exatamente na borda da janela não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "minute"
+			},
+			"hits": [1799999940000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "minute: 1 ms dentro da janela conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "minute"
+			},
+			"hits": [1799999940001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "hour: exibição exatamente na borda da janela não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "hour"
+			},
+			"hits": [1799996400000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "hour: 1 ms dentro da janela conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "hour"
+			},
+			"hits": [1799996400001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "day: exibição exatamente na borda da janela não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [1799913600000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "day: 1 ms dentro da janela conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [1799913600001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "week: exibição exatamente na borda da janela não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "week"
+			},
+			"hits": [1799395200000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "week: 1 ms dentro da janela conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "week"
+			},
+			"hits": [1799395200001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "month: exibição exatamente na borda da janela não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "month"
+			},
+			"hits": [1797408000000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "month: 1 ms dentro da janela conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "month"
+			},
+			"hits": [1797408000001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "every multiplica a unidade: dentro",
+			"limit": {
+				"count": 1,
+				"every": 3,
+				"unit": "hour"
+			},
+			"hits": [1799989200001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "every multiplica a unidade: borda",
+			"limit": {
+				"count": 1,
+				"every": 3,
+				"unit": "hour"
+			},
+			"hits": [1799989200000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "só as exibições da janela contam",
+			"limit": {
+				"count": 2,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [1799740800000, 1799827200000, 1799996400000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "count atingido dentro da janela",
+			"limit": {
+				"count": 2,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [1799992800000, 1799996400000],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "relógio atrasado: exibição no futuro conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "minute"
+			},
+			"hits": [1800086400000],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "month é 30 dias: 30 dias e 1 ms atrás não conta",
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "month"
+			},
+			"hits": [1797407999999],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "janela de 50 dias (ms acima de 2^32): dentro",
+			"limit": {
+				"count": 1,
+				"every": 50,
+				"unit": "day"
+			},
+			"hits": [1795680000001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "janela de 50 dias (ms acima de 2^32): borda",
+			"limit": {
+				"count": 1,
+				"every": 50,
+				"unit": "day"
+			},
+			"hits": [1795680000000],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "janela de 100 meses: dentro",
+			"limit": {
+				"count": 1,
+				"every": 100,
+				"unit": "month"
+			},
+			"hits": [1540800000001],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "janela maior que o próprio epoch",
+			"limit": {
+				"count": 1,
+				"every": 1000000,
+				"unit": "week"
+			},
+			"hits": [1],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "count no máximo de 32 bits",
+			"limit": {
+				"count": 2147483647,
+				"every": 1,
+				"unit": "ever"
+			},
+			"hits": [1799999999999],
+			"now": 1800000000000,
+			"allowed": true
+		},
+		{
+			"name": "unidade desconhecida não permite",
+			"limit": {
+				"count": 5,
+				"every": 1,
+				"unit": "year"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "install não é unidade de limite",
+			"limit": {
+				"count": 5,
+				"every": 1,
+				"unit": "install"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": false
+		},
+		{
+			"name": "ever usa o total, além dos 500 horários guardados",
+			"limit": {
+				"count": 501,
+				"every": 1,
+				"unit": "ever"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": false,
+			"repeatHits": {
+				"at": 1799999999000,
+				"times": 600
+			}
+		},
+		{
+			"name": "janela só vê os 500 horários mais recentes",
+			"limit": {
+				"count": 501,
+				"every": 1,
+				"unit": "day"
+			},
+			"hits": [],
+			"now": 1800000000000,
+			"allowed": true,
+			"repeatHits": {
+				"at": 1799999999000,
+				"times": 600
+			}
+		}
+	],
+	"occurrences": [
+		{
+			"name": "uma ocorrência",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "hour",
+					"now": 1800000000000,
+					"count": 1
+				},
+				{
+					"window": "day",
+					"now": 1800000000000,
+					"count": 1
+				},
+				{
+					"window": "week",
+					"now": 1800000000000,
+					"count": 1
+				},
+				{
+					"window": "month",
+					"now": 1800000000000,
+					"count": 1
+				},
+				{
+					"window": "install",
+					"now": 1800000000000,
+					"count": 1
+				},
+				{
+					"window": "minute",
+					"now": 1800000000000,
+					"count": null
+				},
+				{
+					"window": "ever",
+					"now": 1800000000000,
+					"count": null
+				},
+				{
+					"window": "year",
+					"now": 1800000000000,
+					"count": null
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "mesmo balde e balde seguinte",
+			"events": [1800000000000, 1800003599999, 1800003600000],
+			"record": {
+				"total": 3,
+				"last": 1800003600000,
+				"buckets": {
+					"500000": 2,
+					"500001": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "install",
+					"now": 1800003600000,
+					"count": 3
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "hour: balde da borda conta inteiro",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "hour",
+					"now": 1800007199999,
+					"count": 1
+				},
+				{
+					"window": "hour",
+					"now": 1800007200000,
+					"count": 0
+				},
+				{
+					"window": "install",
+					"now": 1800007200000,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "day: balde da borda conta inteiro",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "day",
+					"now": 1800089999999,
+					"count": 1
+				},
+				{
+					"window": "day",
+					"now": 1800090000000,
+					"count": 0
+				},
+				{
+					"window": "install",
+					"now": 1800090000000,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "week: balde da borda conta inteiro",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "week",
+					"now": 1800608399999,
+					"count": 1
+				},
+				{
+					"window": "week",
+					"now": 1800608400000,
+					"count": 0
+				},
+				{
+					"window": "install",
+					"now": 1800608400000,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "month: balde da borda conta inteiro",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "month",
+					"now": 1802595599999,
+					"count": 1
+				},
+				{
+					"window": "month",
+					"now": 1802595600000,
+					"count": 0
+				},
+				{
+					"window": "install",
+					"now": 1802595600000,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "balde da borda conta mesmo com a ocorrência fora da janela exata",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "hour",
+					"now": 1800003600001,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "retenção de 31 dias: balde mantido 1 ms antes do corte",
+			"events": [1800000000000, 1802681999999],
+			"record": {
+				"total": 2,
+				"last": 1802681999999,
+				"buckets": {
+					"500000": 1,
+					"500744": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "install",
+					"now": 1802681999999,
+					"count": 2
+				},
+				{
+					"window": "month",
+					"now": 1802681999999,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "retenção de 31 dias: balde descartado no corte, total fica",
+			"events": [1800000000000, 1802682000000],
+			"record": {
+				"total": 2,
+				"last": 1802682000000,
+				"buckets": {
+					"500745": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "install",
+					"now": 1802682000000,
+					"count": 2
+				},
+				{
+					"window": "month",
+					"now": 1802682000000,
+					"count": 1
+				}
+			],
+			"since": []
+		},
+		{
+			"name": "fora de ordem: last é o maior",
+			"events": [1800000000000, 1799992800000],
+			"record": {
+				"total": 2,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1,
+					"499998": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "day",
+					"now": 1800000000000,
+					"count": 2
+				}
+			],
+			"since": [
+				{
+					"key": "minutesSince_evento",
+					"now": 1800000060000,
+					"value": 1
+				}
+			]
+		},
+		{
+			"name": "relógio atrasado: ocorrência futura conta e o tempo desde é 0",
+			"events": [1800086400000],
+			"record": {
+				"total": 1,
+				"last": 1800086400000,
+				"buckets": {
+					"500024": 1
+				}
+			},
+			"queries": [
+				{
+					"window": "hour",
+					"now": 1800000000000,
+					"count": 1
+				}
+			],
+			"since": [
+				{
+					"key": "daysSince_evento",
+					"now": 1800000000000,
+					"value": 0
+				},
+				{
+					"key": "minutesSince_evento",
+					"now": 1800000000000,
+					"value": 0
+				}
+			]
+		},
+		{
+			"name": "tempo desde arredonda para baixo",
+			"events": [1800000000000],
+			"record": {
+				"total": 1,
+				"last": 1800000000000,
+				"buckets": {
+					"500000": 1
+				}
+			},
+			"queries": [],
+			"since": [
+				{
+					"key": "minutesSince_evento",
+					"now": 1800000059999,
+					"value": 0
+				},
+				{
+					"key": "minutesSince_evento",
+					"now": 1800000060000,
+					"value": 1
+				},
+				{
+					"key": "hoursSince_evento",
+					"now": 1800003599999,
+					"value": 0
+				},
+				{
+					"key": "hoursSince_evento",
+					"now": 1800003600000,
+					"value": 1
+				},
+				{
+					"key": "daysSince_evento",
+					"now": 1800086399999,
+					"value": 0
+				},
+				{
+					"key": "daysSince_evento",
+					"now": 1800086400000,
+					"value": 1
+				},
+				{
+					"key": "minutesSince_evento",
+					"now": 10440000000000,
+					"value": 144000000
+				},
+				{
+					"key": "weeksSince_evento",
+					"now": 1800086400000,
+					"value": null
+				},
+				{
+					"key": "daysSince_outro",
+					"now": 1800086400000,
+					"value": null
+				},
+				{
+					"key": "daysSince_",
+					"now": 1800000000000,
+					"value": null
+				}
+			]
+		},
+		{
+			"name": "nunca ocorreu",
+			"events": [],
+			"record": {
+				"total": 0,
+				"last": 0,
+				"buckets": {}
+			},
+			"queries": [
+				{
+					"window": "day",
+					"now": 1800000000000,
+					"count": 0
+				},
+				{
+					"window": "install",
+					"now": 1800000000000,
+					"count": 0
+				}
+			],
+			"since": [
+				{
+					"key": "daysSince_evento",
+					"now": 1800000000000,
+					"value": null
+				}
+			]
+		}
+	],
+	"resets": [
+		{
+			"name": "reset zera limites, ocorrências e atribuições",
+			"hits": {
+				"aud": [1799999999999]
+			},
+			"occurrences": {
+				"evento": [1799999999999]
+			},
+			"assignments": {
+				"aud": {
+					"epoch": 1,
+					"variantId": "v1"
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"allowed": true,
+				"occurrenceTotal": 0,
+				"assignment": null
+			},
+			"limit": {
+				"count": 1,
+				"every": 1,
+				"unit": "ever"
+			}
+		}
+	]
+}

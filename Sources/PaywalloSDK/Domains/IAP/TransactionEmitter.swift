@@ -98,7 +98,8 @@ public final class TransactionEmitter {
     // MARK: - Sale
 
     /// Emits the `transaction` of a verified store transaction. `true` only once the event
-    /// is safe, which is what allows finishing it.
+    /// is safe, which is what allows finishing it. Without amount or currency nothing is sent
+    /// (the server drops an incomplete `transaction`): the sale waits for another attempt.
     func emitSale(_ sale: SaleFacts, paywallId: String?, variantId: String?) async -> Bool {
         guard let buyer = sale.distinctId.flatMap({ $0.isEmpty ? nil : $0 }) ?? distinctId(), !buyer.isEmpty else {
             log("sale skipped (no distinctId)")
@@ -107,7 +108,7 @@ public final class TransactionEmitter {
 
         let type = sale.kind ?? (sale.isFreeTrial ? "trial_started" : "completed")
         let product = productProvider(sale.productId)
-        var currency = sale.currency ?? product?.currency
+        let currency = sale.currency ?? product?.currency
         var props: [String: AnyCodable] = [
             "type": AnyCodable(type),
             "tx_id": AnyCodable(sale.transactionId),
@@ -116,8 +117,6 @@ public final class TransactionEmitter {
         if type == "trial_started" {
             let zero: Double = 0
             props["amount"] = AnyCodable(zero)
-            // The server rejects a transaction without currency.
-            currency = currency ?? "USD"
             if let full = sale.fullPrice ?? product?.priceValue { props["full_price"] = AnyCodable(full) }
         } else if type != "canceled", let amount = sale.price ?? product?.priceValue, amount >= 0 {
             props["amount"] = AnyCodable(amount)
@@ -125,6 +124,10 @@ public final class TransactionEmitter {
         if type != "canceled" {
             if let currency { props["currency"] = AnyCodable(currency) }
             if sale.priceFromStore, props["amount"] != nil { props["price_source"] = AnyCodable("store") }
+        }
+        if type != "canceled", type != "refunded", props["amount"] == nil || currency == nil {
+            log("sale without amount or currency, kept for later: \(sale.productId) tx=\(sale.transactionId)")
+            return false
         }
         if let paywall = sale.paywallId ?? paywallId { props["paywall_id"] = AnyCodable(paywall) }
         if let variant = sale.variantId ?? variantId { props["variant_id"] = AnyCodable(variant) }

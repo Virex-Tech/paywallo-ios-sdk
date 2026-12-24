@@ -24,6 +24,8 @@ final class PurchaseLedger: @unchecked Sendable {
         var emitted: [String] = []
         var attempts: [String: Intent] = [:]
         var pending: [String: Intent] = [:]
+        /// Transactions of purchases the SDK started: the only ones it finishes.
+        var owned: [String]?
     }
 
     private let storage: NativeStorage
@@ -58,6 +60,18 @@ final class PurchaseLedger: @unchecked Sendable {
 
     func wasEmitted(_ transactionId: String) -> Bool {
         locked { state.emitted.contains(transactionId) }
+    }
+
+    func markOwned(_ transactionId: String) {
+        mutate { state in
+            let owned = state.owned ?? []
+            guard !owned.contains(transactionId) else { return }
+            state.owned = Array((owned + [transactionId]).suffix(Self.maxIds))
+        }
+    }
+
+    func isOwned(_ transactionId: String) -> Bool {
+        locked { state.owned?.contains(transactionId) ?? false }
     }
 
     /// The purchase about to open the store sheet.

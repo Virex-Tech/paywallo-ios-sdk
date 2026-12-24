@@ -2,6 +2,9 @@ import Foundation
 
 #if canImport(StoreKit)
 import StoreKit
+#if canImport(UIKit)
+import UIKit
+#endif
 
 // MARK: - Transaction Update Types
 
@@ -66,7 +69,7 @@ public final class StoreKitManager: @unchecked Sendable {
             }
         }
 
-        let result = try await product.purchase(options: options)
+        let result = try await openSheet(product, options: options)
 
         switch result {
         case .success(let verificationResult):
@@ -88,6 +91,54 @@ public final class StoreKitManager: @unchecked Sendable {
         }
     }
 
+    /// Without an anchor the purchase stays pending forever on iOS 27.
+    @MainActor
+    private func openSheet(
+        _ product: StoreKit.Product, options: Set<StoreKit.Product.PurchaseOption>
+    ) async throws -> StoreKit.Product.PurchaseResult {
+        #if os(iOS)
+        if #available(iOS 17.0, *), let window = Self.sheetWindow() {
+            // Xcode older than 16.2 does not know the view controller variant.
+            #if compiler(>=6.0.3)
+            if #available(iOS 18.2, *), let anchor = Self.topController(in: window) {
+                return try await product.purchase(confirmIn: anchor, options: options)
+            }
+            #endif
+            if let scene = window.windowScene {
+                return try await product.purchase(confirmIn: scene, options: options)
+            }
+        }
+        #endif
+        return try await product.purchase(options: options)
+    }
+
+    #if os(iOS)
+    /// The window of our paywall when one is open (even if not key), else the key window of
+    /// the active scene.
+    @MainActor
+    private static func sheetWindow() -> UIWindow? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive }
+            ?? scenes.first { $0.activationState == .foregroundInactive }
+        guard let windows = scene?.windows.filter({ !$0.isHidden }) else { return nil }
+        #if canImport(WebKit)
+        if let paywall = windows.first(where: { topController(in: $0) is PlacementViewController }) {
+            return paywall
+        }
+        #endif
+        return windows.first { $0.isKeyWindow } ?? windows.first
+    }
+
+    @MainActor
+    private static func topController(in window: UIWindow) -> UIViewController? {
+        var top = window.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed {
+            top = next
+        }
+        return top?.viewIfLoaded?.window == nil ? nil : top
+    }
+    #endif
+
     // MARK: - Finish Transaction
 
     public func finishTransaction(_ transaction: StoreKit.Transaction) async {
@@ -100,7 +151,7 @@ public final class StoreKitManager: @unchecked Sendable {
         log("Finished transaction \(transaction.id)")
     }
 
-    private func claimFinish(_ id: UInt64) -> Bool {
+    func claimFinish(_ id: UInt64) -> Bool {
         finishedLock.lock()
         defer { finishedLock.unlock() }
         return finishedTransactions.insert(id).inserted

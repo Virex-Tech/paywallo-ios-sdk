@@ -109,6 +109,37 @@ public struct SubscriptionStatusResponse: Codable, Sendable {
         self.hasActiveSubscription = hasActiveSubscription
         self.subscription = subscription
     }
+
+    /// A subscription status this version does not know must not fail the whole answer:
+    /// `has_active_subscription` is what counts.
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let active = try container.decode(Bool.self, forKey: .hasActiveSubscription)
+        hasActiveSubscription = active
+        do {
+            subscription = try container.decodeIfPresent(Subscription.self, forKey: .subscription)
+        } catch {
+            let raw = try container.decode(UnknownStatusSubscription.self, forKey: .subscription)
+            guard SubscriptionStatus(rawValue: raw.status) == nil else { throw error }
+            subscription = Subscription(
+                productId: raw.product_id,
+                status: active ? .active : .expired,
+                expiresAt: raw.expires_at,
+                platform: raw.platform,
+                autoRenewEnabled: raw.auto_renew_enabled,
+                inGracePeriod: raw.in_grace_period
+            )
+        }
+    }
+
+    private struct UnknownStatusSubscription: Decodable {
+        let product_id: String
+        let status: String
+        let expires_at: String?
+        let platform: SubscriptionPlatform
+        let auto_renew_enabled: Bool
+        let in_grace_period: Bool
+    }
 }
 
 public struct RestoreResult: Sendable {

@@ -25,6 +25,8 @@ struct ConfigVariant: Decodable, Equatable {
     let percentage: Double
 
     var isHoldout: Bool { type == "holdout" }
+    /// A type from a newer server is neither shown nor preloaded (CONTRATO §4).
+    var isKnown: Bool { isHoldout || type == "paywall" }
 }
 
 struct ConfigAudience: Decodable {

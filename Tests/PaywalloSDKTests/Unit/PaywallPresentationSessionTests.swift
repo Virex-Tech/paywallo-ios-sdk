@@ -30,6 +30,11 @@ final class PaywallPresentationSessionTests: XCTestCase {
     private var deadline: Date?
     private var store: CheckedContinuation<Void, Never>?
     private var holdPurchase = false
+    private var holdRestore = false
+    private var closeTimeoutMs = 15_000
+    private var abandoned = 0
+    private var finished: [Bool] = []
+    private var appleProductId: String? = "pro.month"
 
     private func start() -> (PaywallPresentationSession, Task<CloseOutcome, Never>) {
         var request = PresentRequest(
@@ -39,13 +44,13 @@ final class PaywallPresentationSessionTests: XCTestCase {
             settings: .object([:]),
             productSlots: [ProductSlot(slot: "primary", productId: "uuid-1", isDefault: true)],
             products: [("uuid-1", ConfigProduct(
-                name: "Pro", type: "subscription", appleProductId: "pro.month", googleProductId: nil, entitlements: nil
+                name: "Pro", type: "subscription", appleProductId: appleProductId, googleProductId: nil, entitlements: nil
             ))],
             context: .object([:]),
             tracking: .init(placement: "p", campaignId: "c", audienceId: "a", epoch: 1, variantId: "v")
         )
         request.deadline = deadline
-        let dependencies = PresentationDependencies(
+        var dependencies = PresentationDependencies(
             loadStoreProducts: { [storeHasProduct] _ in
                 guard storeHasProduct else { return [] }
                 return [StoreProductInfo(product: Product(
@@ -64,7 +69,14 @@ final class PaywallPresentationSessionTests: XCTestCase {
                     return self?.purchaseStatus ?? .failed
                 }
             },
-            restore: { [restores] in restores },
+            restore: { [weak self, restores] in
+                if await MainActor.run(body: { self?.holdRestore == true }) {
+                    await withCheckedContinuation { continuation in
+                        Task { @MainActor in self?.store = continuation }
+                    }
+                }
+                return restores
+            },
             onPurchaseApproved: { [weak self] observer in
                 MainActor.assertOnMain { self?.approve = observer }
                 return {}
@@ -75,13 +87,19 @@ final class PaywallPresentationSessionTests: XCTestCase {
             language: { ("pt-BR", "pt-BR") },
             loadTimeoutMs: timeoutMs
         )
+        dependencies.closeTimeoutMs = closeTimeoutMs
+        dependencies.abandonPurchase = { [weak self] in
+            MainActor.assertOnMain { self?.abandoned += 1 }
+        }
+        var events = PresentEvents(
+            onVisible: {}, onCustomAction: { _ in }, onCustomPlacement: { _, _ in },
+            onUserAttributes: { _ in },
+            onPurchaseProblem: { [weak self] placement, _ in self?.problems.append(placement) }
+        )
+        events.onFinish = { [weak self] in self?.finished.append($0) }
         let session = PaywallPresentationSession(
             request: request,
-            events: PresentEvents(
-                onVisible: {}, onCustomAction: { _ in }, onCustomPlacement: { _, _ in },
-                onUserAttributes: { _ in },
-                onPurchaseProblem: { [weak self] placement, _ in self?.problems.append(placement) }
-            ),
+            events: events,
             surface: surface,
             dependencies: dependencies
         )
@@ -256,7 +274,88 @@ final class PaywallPresentationSessionTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(began), 2)
     }
 
+    func testCloseDoesNotWaitForeverForTheStore() async {
+        holdPurchase = true
+        closeTimeoutMs = 100
+        let (session, result) = start()
+        await open(session)
+        session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+        await until { store != nil }
+
+        session.finish(.declined)
+        await until { surface.dismissed }
+
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .declined)
+        XCTAssertEqual(abandoned, 1)
+        XCTAssertEqual(finished, [true])
+        store?.resume()
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(closeEvents(), ["dismissed"])
+    }
+
+    func testCloseDoesNotWaitForeverForARestore() async {
+        holdRestore = true
+        closeTimeoutMs = 100
+        let (session, result) = start()
+        await open(session)
+        session.handle(message("restore"))
+        await until { store != nil }
+
+        session.finish(.programmatic)
+        await until { surface.dismissed }
+
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .programmatic)
+        XCTAssertEqual(abandoned, 0, "no purchase to give up on")
+        store?.resume()
+    }
+
+    func testDismissDuringAnEmptyRestoreClosesWhenItEnds() async {
+        holdRestore = true
+        let (session, result) = start()
+        await open(session)
+        session.handle(message("restore"))
+        await until { store != nil }
+
+        session.finish(.programmatic)
+        XCTAssertFalse(surface.dismissed)
+        store?.resume()
+        await until { surface.dismissed }
+
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .programmatic)
+        XCTAssertEqual(surface.notices, [])
+    }
+
+    func testPaywallWithoutAppleProductsOpens() async {
+        appleProductId = nil
+        storeHasProduct = false
+        let (session, result) = start()
+
+        await open(session)
+
+        XCTAssertEqual(surface.revealed, 1)
+        session.finish(.programmatic)
+        _ = await result.value
+    }
+
     // MARK: - Products
+
+    func testPerPeriodPricesAreLeftToTheRenderer() {
+        let info = StoreProductInfo(product: Product(
+            productId: "pro.month", title: "Pro", description: "", price: "10.00", priceValue: 10,
+            currency: "BRL", localizedPrice: "R$ 10", type: .subscription, subscriptionPeriod: "P1M",
+            pricePerMonth: "R$ 10", pricePerWeek: "R$ 2", pricePerDay: "R$ 0"
+        ), isEligibleForIntro: false)
+
+        let fields = built(info, introOffer: "automatic")
+
+        XCTAssertEqual(fields["priceValue"], .number(10))
+        XCTAssertNil(fields["pricePerDay"])
+        XCTAssertNil(fields["pricePerWeek"])
+        XCTAssertNil(fields["pricePerMonth"])
+    }
 
     private func built(_ info: StoreProductInfo, introOffer: String) -> [String: JSONValue] {
         let entry: (id: String, product: ConfigProduct) = ("uuid-1", ConfigProduct(

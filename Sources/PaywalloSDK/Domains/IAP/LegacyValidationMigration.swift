@@ -16,6 +16,8 @@ enum LegacyValidationMigration {
                 await queue.remove(item.id)
                 continue
             }
+            // The old SDK only queued purchases of its own.
+            ledger.markOwned(sale.transactionId)
             if ledger.claim(sale.transactionId) {
                 // Stays on disk for the next launch when nothing could be sent.
                 guard await emit(sale) else {
@@ -35,6 +37,8 @@ enum LegacyValidationMigration {
         else { return nil }
 
         let signed = signedPayload(json["receipt_data"] as? String)
+        // Access received from a family or an organization is not a sale.
+        if let ownership = signed?["inAppOwnershipType"] as? String, ownership != "PURCHASED" { return nil }
         let listPrice = (json["price_local"] as? NSNumber)?.doubleValue
         var sale = SaleFacts(
             productId: productId,

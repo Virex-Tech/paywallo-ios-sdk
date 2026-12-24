@@ -15,7 +15,7 @@ struct PlacementDependencies {
     /// Product ids of the verified, active StoreKit transactions.
     var localProductIds: () async -> [String] = { [] }
     /// Cache-or-server status; `nil` when unknown (an error is never "inactive").
-    var remoteSubscription: () async -> SubscriptionStatusResponse? = { nil }
+    var remoteSubscription: () async -> ConfirmedSubscription? = { nil }
     var purchaseCompleted: () async -> Void = {}
     var firstSeen: () async -> Date? = { nil }
     /// `false` when the SDK left any mark of earlier use on this device.
@@ -341,12 +341,13 @@ final class PlacementEngine {
     func subscription(_ config: PlacementConfigDocument) async -> SubscriptionSnapshot {
         guard let dependencies = runtime?.dependencies else { return SubscriptionSnapshot() }
         let local = await dependencies.localProductIds()
-        let remote = DeadlineBox<SubscriptionStatusResponse>()
+        let remote = DeadlineBox<ConfirmedSubscription>()
         await withDeadline(timeoutMs: Self.serverTimeoutMs) {
             remote.value = await dependencies.remoteSubscription()
         }
         return SubscriptionSnapshot.resolve(
-            localProductIds: local, remote: remote.value, products: config.products ?? [:]
+            localProductIds: local, remote: remote.value?.status, products: config.products ?? [:],
+            confirmedAt: remote.value?.confirmedAt
         )
     }
 

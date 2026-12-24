@@ -34,6 +34,11 @@ struct PresentEvents {
     var onUserAttributes: @MainActor ([String: JSONValue]) -> Void
     /// Purchase cancelled (`transaction_abandon`) or failed (`transaction_fail`).
     var onPurchaseProblem: @MainActor (_ placement: String, _ productId: String) -> Void
+    /// A purchase or restore is starting.
+    var onStoreStart: @MainActor () -> Void = {}
+    /// The paywall has its result and is about to leave the screen. `storeStillBusy` when it
+    /// gave up waiting for a purchase or restore.
+    var onFinish: @MainActor (_ storeStillBusy: Bool) -> Void = { _ in }
 }
 
 /// The UI layer behind `register`.

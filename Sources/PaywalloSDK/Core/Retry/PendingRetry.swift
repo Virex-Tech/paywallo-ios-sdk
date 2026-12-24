@@ -395,6 +395,14 @@ public actor PendingRetry {
         await persist()
     }
 
+    /// Keeps the sales: a transaction event, or a purchase of an old SDK still waiting to
+    /// become one. Their store transaction may be finished already.
+    func clearKeepingSales() async {
+        await ensureLoaded()
+        items.removeAll { $0.durable != true && $0.url != LegacyValidationMigration.path }
+        await persist()
+    }
+
     // MARK: - Helpers
 
     private static func nowMs() -> Double {

@@ -1,0 +1,6851 @@
+{
+	"description": "Decisão do register e do preload (CONTRATO §3 e §4). Tempos em epoch ms. configs = respostas de paywall-config; config null = sem config. state: hits e occurrences são listas de instantes a registrar, assignments é o gravado. subscription.server = resposta snake_case do status (null = sem resposta). user = atributos do identify. presenter: ready|none|busy (outro paywall aberto). paywallAppears = o paywall apresentado chega a aparecer (senão é fechado pelo código antes). Em expected: occurrenceTotal do placement depois da chamada; hitAdded = audiência que ganhou 1 exibição; featureRuns null = depende do fechamento; trigger = propriedades do $paywall_trigger (null = não emite); assignment = gravado depois da resposta de syncResponse (padrão: lista vazia); assignmentSent = houve envio. names = nomes aceitos pelo register.",
+	"names": [
+		{
+			"name": "home",
+			"valid": true
+		},
+		{
+			"name": "a",
+			"valid": true
+		},
+		{
+			"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"valid": true
+		},
+		{
+			"name": "onboarding_end_2",
+			"valid": true
+		},
+		{
+			"name": "paywall_x",
+			"valid": true
+		},
+		{
+			"name": "custom_1",
+			"valid": true
+		},
+		{
+			"name": "",
+			"valid": false
+		},
+		{
+			"name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"valid": false
+		},
+		{
+			"name": "Home",
+			"valid": false
+		},
+		{
+			"name": "homeE",
+			"valid": false
+		},
+		{
+			"name": "1x",
+			"valid": false
+		},
+		{
+			"name": "_x",
+			"valid": false
+		},
+		{
+			"name": "com espaco",
+			"valid": false
+		},
+		{
+			"name": "a-b",
+			"valid": false
+		},
+		{
+			"name": "$paywall_trigger",
+			"valid": false
+		},
+		{
+			"name": "ação",
+			"valid": false
+		},
+		{
+			"name": "home\n",
+			"valid": false
+		},
+		{
+			"name": "lifecycle",
+			"valid": false
+		},
+		{
+			"name": "identify",
+			"valid": false
+		},
+		{
+			"name": "paywall",
+			"valid": false
+		},
+		{
+			"name": "transaction",
+			"valid": false
+		},
+		{
+			"name": "onboarding",
+			"valid": false
+		},
+		{
+			"name": "notification",
+			"valid": false
+		},
+		{
+			"name": "custom",
+			"valid": false
+		},
+		{
+			"name": "app_install",
+			"valid": false
+		},
+		{
+			"name": "app_launch",
+			"valid": false
+		},
+		{
+			"name": "session_start",
+			"valid": false
+		},
+		{
+			"name": "deepLink_open",
+			"valid": false
+		},
+		{
+			"name": "paywall_decline",
+			"valid": false
+		},
+		{
+			"name": "transaction_abandon",
+			"valid": false
+		},
+		{
+			"name": "transaction_fail",
+			"valid": false
+		}
+	],
+	"configs": {
+		"simple": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"no_audiences": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": []
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"split": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 50
+								},
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 40
+								},
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"split_epoch2": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 2,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 50
+								},
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 40
+								},
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"split_limit_epoch2": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 2,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": {
+								"count": 1,
+								"every": 1,
+								"unit": "ever"
+							},
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 50
+								},
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 40
+								},
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"holdout_only": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"holdout_only_then_all": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"all_holdout": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": {
+								"count": 1,
+								"every": 1,
+								"unit": "day"
+							},
+							"variants": [
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"fractional": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 33.333
+								},
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 33.333
+								},
+								{
+									"id": "variant-c",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 23.334
+								},
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 10
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"zero_percent": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 0
+								},
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"unsubscribed": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "unsubscribed"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"needs_pro": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "specific",
+								"rules": [
+									{
+										"identifier": "pro",
+										"state": "active"
+									}
+								]
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"without_pro": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "specific",
+								"rules": [
+									{
+										"identifier": "pro",
+										"state": "inactive"
+									}
+								]
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"two_rules": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "specific",
+								"rules": [
+									{
+										"identifier": "pro",
+										"state": "active"
+									},
+									{
+										"identifier": "vip",
+										"state": "active"
+									}
+								]
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"empty_rules": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "specific",
+								"rules": []
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"unknown_mode": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "trialing"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"ordered": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "params.source",
+								"operator": "is",
+								"value": "ação"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": {
+								"field": "user.plan",
+								"operator": "is",
+								"value": "free"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000003",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-c",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"limit_fallthrough": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": {
+								"count": 1,
+								"every": 1,
+								"unit": "day"
+							},
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"limit_only": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": {
+								"count": 2,
+								"every": 1,
+								"unit": "ever"
+							},
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"two_campaigns": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "params.go",
+								"operator": "is",
+								"value": true
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "c0000000-0000-4000-8000-000000000002",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"first_time": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"event": "home",
+								"window": "install",
+								"operator": "lt",
+								"value": 1
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"since": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "device.daysSince_home",
+								"operator": "gte",
+								"value": 2
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_maybe": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "params.source",
+								"operator": "is",
+								"value": "x"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": {
+								"event": "home",
+								"window": "day",
+								"operator": "gte",
+								"value": 3
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000003",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-c",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_event_name": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "event.name",
+								"operator": "is",
+								"value": "home"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": {
+								"field": "user.plan",
+								"operator": "is",
+								"value": "free"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000003",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-c",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_and_false": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"op": "AND",
+								"conditions": [
+									{
+										"field": "params.x",
+										"operator": "is",
+										"value": 1
+									},
+									{
+										"field": "user.plan",
+										"operator": "is",
+										"value": "pago"
+									}
+								]
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": {
+								"op": "OR",
+								"conditions": [
+									{
+										"field": "params.x",
+										"operator": "is",
+										"value": 1
+									},
+									{
+										"field": "user.plan",
+										"operator": "is",
+										"value": "free"
+									}
+								]
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000003",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-c",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_holdout_yes": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-holdout",
+									"type": "holdout",
+									"percentage": 100
+								}
+							]
+						},
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-b",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000002",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_dedupe": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				},
+				{
+					"id": "c0000000-0000-4000-8000-000000000002",
+					"placements": ["outro"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000002",
+							"epoch": 1,
+							"filter": null,
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		},
+		"pre_nothing": {
+			"schemaVersion": 1,
+			"campaigns": [
+				{
+					"id": "c0000000-0000-4000-8000-000000000001",
+					"placements": ["home"],
+					"audiences": [
+						{
+							"id": "a0000000-0000-4000-8000-000000000001",
+							"epoch": 1,
+							"filter": {
+								"field": "user.plan",
+								"operator": "is",
+								"value": "pago"
+							},
+							"entitlement": {
+								"mode": "all"
+							},
+							"limit": null,
+							"variants": [
+								{
+									"id": "variant-a",
+									"type": "paywall",
+									"paywallId": "b0000000-0000-4000-8000-000000000001",
+									"percentage": 100
+								}
+							]
+						}
+					]
+				}
+			],
+			"paywalls": {
+				"b0000000-0000-4000-8000-000000000001": {
+					"versionId": "e0000000-0000-4000-8000-000000000001",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				},
+				"b0000000-0000-4000-8000-000000000002": {
+					"versionId": "e0000000-0000-4000-8000-000000000002",
+					"settings": {
+						"presentation": {
+							"style": "modal"
+						},
+						"gating": "non_gated",
+						"scrolling": true,
+						"introOffer": "automatic",
+						"backButton": "close",
+						"backgroundColor": null
+					},
+					"productSlots": [
+						{
+							"slot": "primary",
+							"productId": "d0000000-0000-4000-8000-000000000001",
+							"isDefault": true
+						}
+					]
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			}
+		}
+	},
+	"cases": [
+		{
+			"name": "placement em nenhuma campanha",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "settings",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "placement_not_found",
+				"featureRuns": true,
+				"trigger": null,
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "placement diferencia maiúsculas na config",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "hom",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "placement_not_found",
+				"featureRuns": true,
+				"trigger": null,
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "sem config",
+			"config": null,
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "error",
+				"reason": "config_unavailable",
+				"featureRuns": false,
+				"trigger": null,
+				"occurrenceTotal": 0,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "nome inválido não grava nada",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "Home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "error",
+				"reason": "invalid_placement",
+				"featureRuns": false,
+				"trigger": null,
+				"occurrenceTotal": 0,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "sem presenter",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "none",
+			"paywallAppears": false,
+			"expected": {
+				"result": "error",
+				"reason": "no_presenter",
+				"featureRuns": false,
+				"trigger": null,
+				"occurrenceTotal": 0,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "outro paywall aberto: não conta nem atribui",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "busy",
+			"paywallAppears": false,
+			"expected": {
+				"result": "error",
+				"reason": "already_presented",
+				"featureRuns": false,
+				"trigger": {
+					"placement": "home",
+					"result": "error",
+					"reason": "already_presented"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "outro paywall aberto e placement desconhecido é skip",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "settings",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "busy",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "placement_not_found",
+				"featureRuns": true,
+				"trigger": null,
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "campanha sem audiência",
+			"config": "no_audiences",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "audiência simples: atribui e não conta antes de aparecer",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "paywall que apareceu conta no limite",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": true,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "unsubscribed: assinante pela loja local não passa",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.pro"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "unsubscribed: assinante pelo servidor não passa",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": true,
+					"subscription": {
+						"product_id": "apple.pro",
+						"status": "active",
+						"expires_at": "2999-01-01T00:00:00.000Z",
+						"platform": "ios",
+						"auto_renew_enabled": true,
+						"in_grace_period": false
+					}
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "unsubscribed: id da outra loja vindo do servidor",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": true,
+					"subscription": {
+						"product_id": "google.pro",
+						"status": "active",
+						"expires_at": "2999-01-01T00:00:00.000Z",
+						"platform": "ios",
+						"auto_renew_enabled": true,
+						"in_grace_period": false
+					}
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "unsubscribed: produto sem mapeamento conta como assinante",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.desconhecido"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "unsubscribed: consumível sem entitlement não é assinatura",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.coins"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "unsubscribed: status desconhecido é não assinante",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": null
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "all: assinante passa",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.pro"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "specific active: tem o entitlement",
+			"config": "needs_pro",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.pro"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "specific active: não tem",
+			"config": "needs_pro",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "specific inactive: não tem",
+			"config": "without_pro",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "specific inactive: tem",
+			"config": "without_pro",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": true,
+					"subscription": {
+						"product_id": "apple.pro",
+						"status": "active",
+						"expires_at": "2999-01-01T00:00:00.000Z",
+						"platform": "ios",
+						"auto_renew_enabled": true,
+						"in_grace_period": false
+					}
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "specific exige todas as regras",
+			"config": "two_rules",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.pro"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "specific sem regras passa",
+			"config": "empty_rules",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "modo desconhecido não passa",
+			"config": "unknown_mode",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "primeira audiência que passa vence",
+			"config": "ordered",
+			"distinctId": "user-1",
+			"user": {
+				"plan": "free"
+			},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {
+				"source": "ação"
+			},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "falhou o filtro da primeira: segue para a segunda",
+			"config": "ordered",
+			"distinctId": "user-1",
+			"user": {
+				"plan": "free"
+			},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {
+				"source": "acao"
+			},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000002",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000002",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "nenhum filtro específico: cai na última",
+			"config": "ordered",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000003",
+				"variantId": "variant-c",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000003",
+					"epoch": 1,
+					"variant_id": "variant-c"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-c"
+				}
+			}
+		},
+		{
+			"name": "duas campanhas no mesmo placement: a primeira vence",
+			"config": "two_campaigns",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {
+				"go": true
+			},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "duas campanhas: a segunda quando a primeira não passa",
+			"config": "two_campaigns",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000002",
+				"audienceId": "a0000000-0000-4000-8000-000000000002",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000002",
+					"audience_id": "a0000000-0000-4000-8000-000000000002",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "limite esgotado cai na audiência seguinte",
+			"config": "limit_fallthrough",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799996400000]
+				},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000002",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000002",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "limite liberado depois da janela",
+			"config": "limit_fallthrough",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799913600000]
+				},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "limite esgotado sem outra audiência",
+			"config": "limit_only",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799999999998, 1799999999999]
+				},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "holdout conta 1 no limite na decisão",
+			"config": "all_holdout",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "holdout com limite esgotado vira sem audiência",
+			"config": "all_holdout",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799999999999]
+				},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "sorteio: bucket 0 → variant-a",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio: bucket 49 → variant-a",
+			"config": "split",
+			"distinctId": "user-24",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio: bucket 50 → variant-b",
+			"config": "split",
+			"distinctId": "user-18",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio: bucket 89 → variant-b",
+			"config": "split",
+			"distinctId": "user-56",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio: bucket 90 → variant-holdout",
+			"config": "split",
+			"distinctId": "user-74",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "sorteio: bucket 99 → variant-holdout",
+			"config": "split",
+			"distinctId": "user-26",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: 'ção' (bucket 35)",
+			"config": "split",
+			"distinctId": "ção",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: 'café' (bucket 43)",
+			"config": "split",
+			"distinctId": "café",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: 'café' (bucket 43)",
+			"config": "split",
+			"distinctId": "café",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: '😀' (bucket 48)",
+			"config": "split",
+			"distinctId": "😀",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: '👨\\u200d👩\\u200d👧' (bucket 64)",
+			"config": "split",
+			"distinctId": "👨‍👩‍👧",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio em UTF-8: '用户-1' (bucket 83)",
+			"config": "split",
+			"distinctId": "用户-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 33 → variant-a",
+			"config": "fractional",
+			"distinctId": "user-51",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 34 → variant-b",
+			"config": "fractional",
+			"distinctId": "user-111",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 66 → variant-b",
+			"config": "fractional",
+			"distinctId": "user-43",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 67 → variant-c",
+			"config": "fractional",
+			"distinctId": "user-496",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-c",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-c"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-c"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 89 → variant-c",
+			"config": "fractional",
+			"distinctId": "user-56",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-c",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-c"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-c"
+				}
+			}
+		},
+		{
+			"name": "sorteio com percentual fracionado: bucket 90 → variant-holdout",
+			"config": "fractional",
+			"distinctId": "user-74",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "variante de 0% nunca é sorteada",
+			"config": "zero_percent",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "só holdout: bucket dentro",
+			"config": "holdout_only",
+			"distinctId": "user-19",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "só holdout: bucket sem variante não conta limite",
+			"config": "holdout_only",
+			"distinctId": "user-125",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "bucket sem variante não passa para a audiência seguinte",
+			"config": "holdout_only_then_all",
+			"distinctId": "user-125",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "atribuição gravada vence o sorteio",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-b"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "atribuição gravada em holdout permanece",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-holdout"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "holdout",
+				"reason": "holdout",
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-holdout",
+				"paywallId": null,
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "holdout",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-holdout"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": "a0000000-0000-4000-8000-000000000001",
+				"assignmentSent": false,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-holdout"
+				}
+			}
+		},
+		{
+			"name": "atribuição de variante 0% permanece",
+			"config": "zero_percent",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-a"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "variante gravada saiu da config: sorteia de novo",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-removida"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "epoch novo descarta a atribuição e usa a chave do epoch novo",
+			"config": "split_epoch2",
+			"distinctId": "user-109",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-a"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-b",
+				"paywallId": "b0000000-0000-4000-8000-000000000002",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 2,
+					"variant_id": "variant-b"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 2,
+					"variantId": "variant-b"
+				}
+			}
+		},
+		{
+			"name": "limite continua valendo depois do epoch novo",
+			"config": "split_limit_epoch2",
+			"distinctId": "user-109",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799999999999]
+				},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-a"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "evento: a chamada atual não se conta",
+			"config": "first_time",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "evento: ocorrência anterior conta",
+			"config": "first_time",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {
+					"home": [1799999999999]
+				},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 2,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "tempo desde: 2 dias completos",
+			"config": "since",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {
+					"home": [1799827200000]
+				},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 2,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			}
+		},
+		{
+			"name": "tempo desde: 1 ms a menos",
+			"config": "since",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {
+					"home": [1799827200001]
+				},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 2,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "tempo desde: nunca ocorreu",
+			"config": "since",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "skipped",
+				"reason": "no_audience_match",
+				"featureRuns": true,
+				"trigger": {
+					"placement": "home",
+					"result": "skipped",
+					"reason": "no_audience_match"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": false
+			}
+		},
+		{
+			"name": "servidor mantém a variante gravada por ele: adotada para a próxima",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-b"
+				}
+			},
+			"syncResponse": {
+				"assignments": [
+					{
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"epoch": 1,
+						"variantId": "variant-b"
+					}
+				]
+			}
+		},
+		{
+			"name": "resposta de outro epoch é ignorada",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			},
+			"syncResponse": {
+				"assignments": [
+					{
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"epoch": 2,
+						"variantId": "variant-b"
+					}
+				]
+			}
+		},
+		{
+			"name": "resposta sem o item mantém a enviada",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"placement": "home",
+			"params": {},
+			"now": 1800000000000,
+			"presenter": "ready",
+			"paywallAppears": false,
+			"expected": {
+				"result": "paywall",
+				"reason": null,
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "variant-a",
+				"paywallId": "b0000000-0000-4000-8000-000000000001",
+				"featureRuns": null,
+				"trigger": {
+					"placement": "home",
+					"result": "paywall",
+					"campaign_id": "c0000000-0000-4000-8000-000000000001",
+					"audience_id": "a0000000-0000-4000-8000-000000000001",
+					"epoch": 1,
+					"variant_id": "variant-a"
+				},
+				"occurrenceTotal": 1,
+				"hitAdded": null,
+				"assignmentSent": true,
+				"assignment": {
+					"epoch": 1,
+					"variantId": "variant-a"
+				}
+			},
+			"syncResponse": {
+				"assignments": []
+			}
+		}
+	],
+	"subscriptions": [
+		{
+			"name": "nada local e servidor inativo",
+			"localProductIds": [],
+			"server": {
+				"has_active_subscription": false,
+				"subscription": null
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "inactive",
+				"entitlements": []
+			}
+		},
+		{
+			"name": "nada local e servidor sem resposta",
+			"localProductIds": [],
+			"server": null,
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "unknown",
+				"entitlements": []
+			}
+		},
+		{
+			"name": "local mapeado, servidor sem resposta",
+			"localProductIds": ["apple.pro"],
+			"server": null,
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": ["pro"]
+			}
+		},
+		{
+			"name": "local mapeado vence servidor inativo",
+			"localProductIds": ["apple.pro"],
+			"server": {
+				"has_active_subscription": false,
+				"subscription": null
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": ["pro"]
+			}
+		},
+		{
+			"name": "servidor ativo, produto mapeado",
+			"localProductIds": [],
+			"server": {
+				"has_active_subscription": true,
+				"subscription": {
+					"product_id": "apple.pro",
+					"status": "active",
+					"expires_at": "2999-01-01T00:00:00.000Z",
+					"platform": "ios",
+					"auto_renew_enabled": true,
+					"in_grace_period": false
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": ["pro"]
+			}
+		},
+		{
+			"name": "servidor ativo sem assinatura detalhada",
+			"localProductIds": [],
+			"server": {
+				"has_active_subscription": true,
+				"subscription": null
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": []
+			}
+		},
+		{
+			"name": "servidor ativo sem vencimento",
+			"localProductIds": [],
+			"server": {
+				"has_active_subscription": true,
+				"subscription": {
+					"product_id": "apple.pro",
+					"status": "active",
+					"expires_at": null,
+					"platform": "ios",
+					"auto_renew_enabled": true,
+					"in_grace_period": false
+				}
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": ["pro"]
+			}
+		},
+		{
+			"name": "produto desconhecido é assinante sem entitlement",
+			"localProductIds": ["apple.outro"],
+			"server": {
+				"has_active_subscription": false,
+				"subscription": null
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "active",
+				"entitlements": []
+			}
+		},
+		{
+			"name": "consumível sem entitlement, servidor inativo",
+			"localProductIds": ["apple.coins"],
+			"server": {
+				"has_active_subscription": false,
+				"subscription": null
+			},
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "inactive",
+				"entitlements": []
+			}
+		},
+		{
+			"name": "consumível sem entitlement, servidor sem resposta",
+			"localProductIds": ["apple.coins"],
+			"server": null,
+			"products": {
+				"d0000000-0000-4000-8000-000000000001": {
+					"name": "Pro",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 0,
+					"entitlements": ["pro"]
+				},
+				"d0000000-0000-4000-8000-000000000002": {
+					"name": "Moedas",
+					"type": "consumable",
+					"appleProductId": "apple.coins",
+					"googleProductId": "google.coins",
+					"googleBasePlanId": null,
+					"billingPeriod": null,
+					"trialDays": 0,
+					"entitlements": []
+				}
+			},
+			"expected": {
+				"status": "unknown",
+				"entitlements": []
+			}
+		}
+	],
+	"preload": [
+		{
+			"name": "sem filtro: só o primeiro",
+			"config": "simple",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"variantId": "variant-a",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					}
+				],
+				"paywallIds": ["b0000000-0000-4000-8000-000000000001"]
+			}
+		},
+		{
+			"name": "params e contagem de eventos são talvez: segue até o primeiro sim",
+			"config": "pre_maybe",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"variantId": "variant-a",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					},
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000002",
+						"variantId": "variant-b",
+						"paywallId": "b0000000-0000-4000-8000-000000000002"
+					},
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000003",
+						"variantId": "variant-c",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					}
+				],
+				"paywallIds": [
+					"b0000000-0000-4000-8000-000000000001",
+					"b0000000-0000-4000-8000-000000000002"
+				]
+			}
+		},
+		{
+			"name": "event.name é talvez e o primeiro sim encerra",
+			"config": "pre_event_name",
+			"distinctId": "user-1",
+			"user": {
+				"plan": "free"
+			},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"variantId": "variant-a",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					},
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000002",
+						"variantId": "variant-b",
+						"paywallId": "b0000000-0000-4000-8000-000000000002"
+					}
+				],
+				"paywallIds": [
+					"b0000000-0000-4000-8000-000000000001",
+					"b0000000-0000-4000-8000-000000000002"
+				]
+			}
+		},
+		{
+			"name": "AND com um falso é não; OR com um sim é sim",
+			"config": "pre_and_false",
+			"distinctId": "user-1",
+			"user": {
+				"plan": "free"
+			},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000002",
+						"variantId": "variant-b",
+						"paywallId": "b0000000-0000-4000-8000-000000000002"
+					}
+				],
+				"paywallIds": ["b0000000-0000-4000-8000-000000000002"]
+			}
+		},
+		{
+			"name": "holdout no primeiro sim não pré-carrega nem passa adiante",
+			"config": "pre_holdout_yes",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [],
+				"paywallIds": []
+			}
+		},
+		{
+			"name": "limite esgotado não entra",
+			"config": "limit_fallthrough",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {
+					"a0000000-0000-4000-8000-000000000001": [1799999999999]
+				},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000002",
+						"variantId": "variant-b",
+						"paywallId": "b0000000-0000-4000-8000-000000000002"
+					}
+				],
+				"paywallIds": ["b0000000-0000-4000-8000-000000000002"]
+			}
+		},
+		{
+			"name": "entitlement vale no preload",
+			"config": "unsubscribed",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": ["apple.pro"],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [],
+				"paywallIds": []
+			}
+		},
+		{
+			"name": "atribuição gravada decide o paywall",
+			"config": "split",
+			"distinctId": "user-69",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {
+					"a0000000-0000-4000-8000-000000000001": {
+						"epoch": 1,
+						"variantId": "variant-b"
+					}
+				}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"variantId": "variant-b",
+						"paywallId": "b0000000-0000-4000-8000-000000000002"
+					}
+				],
+				"paywallIds": ["b0000000-0000-4000-8000-000000000002"]
+			}
+		},
+		{
+			"name": "paywall repetido entre campanhas é baixado uma vez",
+			"config": "pre_dedupe",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000001",
+						"audienceId": "a0000000-0000-4000-8000-000000000001",
+						"variantId": "variant-a",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					},
+					{
+						"campaignId": "c0000000-0000-4000-8000-000000000002",
+						"audienceId": "a0000000-0000-4000-8000-000000000002",
+						"variantId": "variant-a",
+						"paywallId": "b0000000-0000-4000-8000-000000000001"
+					}
+				],
+				"paywallIds": ["b0000000-0000-4000-8000-000000000001"]
+			}
+		},
+		{
+			"name": "nada alcançável",
+			"config": "pre_nothing",
+			"distinctId": "user-1",
+			"user": {},
+			"state": {
+				"hits": {},
+				"occurrences": {},
+				"assignments": {}
+			},
+			"subscription": {
+				"localProductIds": [],
+				"server": {
+					"has_active_subscription": false,
+					"subscription": null
+				}
+			},
+			"now": 1800000000000,
+			"expected": {
+				"candidates": [],
+				"paywallIds": []
+			}
+		}
+	]
+}

@@ -170,7 +170,7 @@ final class TransactionDurabilityTests: XCTestCase {
         XCTAssertEqual(spy.values("type"), ["completed", "renewed"])
         XCTAssertEqual(spy.sent[1].properties["amount"]?.value as? Double, 9.9)
         XCTAssertEqual(spy.values("currency"), ["BRL", "BRL"])
-        XCTAssertEqual(finished, 2)
+        XCTAssertEqual(finished, 0, "only what the SDK started is finished")
     }
 
     func testApprovedPurchase_isAttributedToWhoStartedIt() async {
@@ -185,6 +185,7 @@ final class TransactionDurabilityTests: XCTestCase {
         XCTAssertEqual(spy.sent.first?.distinctId, "buyer")
         XCTAssertEqual(spy.values("paywall_id"), ["pw"])
         XCTAssertEqual(approved, ["p"])
+        XCTAssertEqual(finished, 1)
     }
 
     func testIntentIsReadBeforeRevocation() async {
@@ -197,6 +198,7 @@ final class TransactionDurabilityTests: XCTestCase {
     }
 
     func testRedeliveryAfterMarkEmitted_isStillFinished() async {
+        ledger.markOwned("t1")
         ledger.markEmitted("t1")
 
         await service.process(update("t1"))
@@ -224,6 +226,211 @@ final class TransactionDurabilityTests: XCTestCase {
 
         XCTAssertEqual(spy.sent.first?.distinctId, "old-buyer")
         XCTAssertNil(spy.sent.first?.properties["price_source"])
+    }
+
+    // MARK: - Only what the SDK started is finished
+
+    func testForeignTransaction_isEmittedOnceAndLeftOpen() async {
+        await service.process(update("t1"))
+        await service.process(update("t1"))
+        await service.process(update("t1", type: .refunded))
+        await service.process(update("t1", type: .refunded))
+
+        XCTAssertEqual(spy.values("type"), ["renewed", "refunded"])
+        XCTAssertEqual(finished, 0)
+    }
+
+    func testDirectPurchase_goesToTheBuyerAndIsFinished() async {
+        ledger.recordIntent("p", distinctId: "buyer")
+        let sale = SaleFacts(productId: "p", transactionId: "t1", price: 1, currency: "BRL")
+
+        await service.settleDirect(sale, distinctId: "buyer", paywallId: "pw", variantId: nil) { self.finished += 1 }
+        await service.process(update("t1"))
+
+        XCTAssertEqual(spy.sent.map(\.distinctId), ["buyer"])
+        XCTAssertEqual(finished, 2, "the redelivery of ours is finished too")
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    // MARK: - Family, organization and group access
+
+    func testSharedAccess_isNeitherASaleNorFinished() async {
+        ledger.recordIntent("p", distinctId: "buyer")
+        var shared = update("t1", isPurchase: true)
+        shared.isOwnPurchase = false
+
+        await service.process(shared)
+        await service.settleRestored(shared)
+
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertEqual(finished, 0)
+        XCTAssertNotNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    // MARK: - Restore
+
+    func testRestoredOpenPurchase_goesToWhoStartedIt() async {
+        ledger.recordIntent("p", distinctId: "buyer")
+
+        await service.settleRestored(update("t1"))
+
+        XCTAssertEqual(spy.sent.map(\.distinctId), ["buyer"])
+        XCTAssertEqual(finished, 1)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    func testRestore_leavesWhatItDidNotStart() async {
+        await service.settleRestored(update("t1"))
+        ledger.markOwned("t2")
+        await service.settleRestored(update("t2"))
+        ledger.markEmitted("t3")
+        await service.settleRestored(update("t3"))
+
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertEqual(finished, 0)
+
+        ledger.markOwned("t3")
+        await service.settleRestored(update("t3"))
+        XCTAssertEqual(finished, 1)
+    }
+
+    // MARK: - Incomplete sales
+
+    func testSaleWithoutAmountOrCurrency_waitsForAnotherAttempt() async {
+        let incomplete = [
+            SaleFacts(productId: "p", transactionId: "t1", currency: "BRL"),
+            SaleFacts(productId: "p", transactionId: "t1", price: 9.9),
+            SaleFacts(productId: "p", transactionId: "t1", price: 0, isFreeTrial: true),
+        ]
+        for sale in incomplete {
+            let recorded = await service.settle(sale, paywallId: nil, variantId: nil) { self.finished += 1 }
+            XCTAssertFalse(recorded)
+        }
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertEqual(finished, 0)
+        XCTAssertFalse(ledger.wasEmitted("t1"))
+
+        let complete = SaleFacts(productId: "p", transactionId: "t1", price: 9.9, currency: "BRL")
+        await service.settle(complete, paywallId: nil, variantId: nil) { self.finished += 1 }
+        XCTAssertEqual(spy.values("type"), ["completed"])
+        XCTAssertEqual(finished, 1)
+    }
+
+    func testCancellationAndRefund_goOutWithoutAmount() async {
+        for kind in ["canceled", "refunded"] {
+            var facts = SaleFacts(productId: "p", transactionId: "t1")
+            facts.kind = kind
+            await service.settle(facts, paywallId: nil, variantId: nil) {}
+        }
+
+        XCTAssertEqual(spy.values("type"), ["canceled", "refunded"])
+    }
+
+    func testEverySaleAndRefundInvalidatesTheStatus_onlyASaleIsFlagged() async {
+        var settled: [Bool] = []
+        service.onSaleSettled = { settled.append($0) }
+
+        await service.process(update("t1"))
+        await service.process(update("t1", type: .refunded))
+
+        XCTAssertEqual(settled, [true, false])
+    }
+
+    // MARK: - Ledger
+
+    func testAPurchaseAlreadyRecorded_isForgottenOnRedelivery() async {
+        ledger.recordIntent("p")
+        ledger.markEmitted("t1")
+
+        await service.process(update("t1"))
+
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    func testSecondPendingPurchase_keepsTheFirstRequest() {
+        for buyer in ["first", "second"] {
+            ledger.recordIntent("p", distinctId: buyer)
+            ledger.markPending("p")
+        }
+
+        XCTAssertEqual(ledger.intent(productId: "p", purchaseDate: Date())?.distinctId, "first")
+    }
+
+    func testCatalogCurrency_isNotAStorePrice() {
+        let charged = SaleFacts.charge(
+            transactionPrice: 9.9, transactionCurrency: nil, isFreeTrial: false, isIntroductory: false,
+            introductoryPrice: nil, regularPrice: 9.9, catalogCurrency: "BRL"
+        )
+
+        XCTAssertFalse(charged.fromStore)
+        XCTAssertEqual(charged.currency, "BRL")
+    }
+
+    private func legacy(_ signed: [String: Any]) async throws -> Data {
+        let payload = try JSONSerialization.data(withJSONObject: signed).base64EncodedString()
+        return try JSONSerialization.data(withJSONObject: [
+            "product_id": "p", "transaction_id": "t1", "currency": "BRL", "receipt_data": "e30.\(payload).sig",
+        ])
+    }
+
+    func testMigratedSaleWithoutSignedCurrency_isNotAStorePrice() async throws {
+        await queue.save(url: LegacyValidationMigration.path, body: try await legacy(["price": 9900]), headers: [:])
+
+        await service.migrateLegacyValidations()
+
+        XCTAssertEqual(spy.sent.first?.properties["amount"]?.value as? Double, 9.9)
+        XCTAssertNil(spy.sent.first?.properties["price_source"])
+        XCTAssertTrue(ledger.isOwned("t1"))
+    }
+
+    func testMigratedFamilyAccess_isDroppedWithoutASale() async throws {
+        let body = try await legacy(["price": 9900, "inAppOwnershipType": "FAMILY_SHARED"])
+        await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+
+        await service.migrateLegacyValidations()
+
+        XCTAssertTrue(spy.sent.isEmpty)
+        let left = await queue.size()
+        XCTAssertEqual(left, 0)
+    }
+
+    // MARK: - Durable queue
+
+    func testIdleTransactionEvents_surviveTheOverflowOfOtherRequests() async {
+        let sale = await queue.reserve(url: "/sale", body: Data(), headers: [:], durable: true)
+        await queue.markFailed(sale!)
+
+        for _ in 0...PaywalloConstants.pendingRetryMaxItems {
+            await queue.save(url: "/other", body: Data(), headers: [:])
+        }
+
+        let left = await queue.snapshot()
+        XCTAssertEqual(left.filter { $0.url == "/sale" }.count, 1)
+    }
+
+    private func seed(_ queue: PendingRetry) async {
+        await queue.save(url: "/other", body: Data(), headers: [:])
+        await queue.save(url: LegacyValidationMigration.path, body: Data(), headers: [:])
+        _ = await queue.reserve(url: "/sale", body: Data(), headers: [:], durable: true)
+    }
+
+    func testClearingTheOfflineQueue_keepsTheSales() async {
+        await seed(.shared)
+
+        await PaywalloClient.shared.clearOfflineQueue()
+
+        let left = await PendingRetry.shared.snapshot().map(\.url)
+        await PendingRetry.shared.clear()
+        XCTAssertEqual(left.sorted(), ["/sale", LegacyValidationMigration.path])
+    }
+
+    func testErasingUserData_dropsTheSalesToo() async {
+        await seed(queue)
+
+        await queue.clear()
+
+        let left = await queue.size()
+        XCTAssertEqual(left, 0)
     }
 
     // MARK: - price_source

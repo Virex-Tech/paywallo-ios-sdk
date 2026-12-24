@@ -200,13 +200,7 @@ public final class PaywalloClient {
         // exactly what lost 100% of $app_installed on 03/08/2026).
         await PendingRetry.shared.setDebug(debug)
         await PendingRetry.shared.initialize { url, body, headers in
-            do {
-                let options = RequestOptions(method: "POST", headers: headers, body: body, skipRetry: true)
-                let response = try await api.httpClient.requestRaw(path: url, options: options)
-                return (ok: response.ok, status: response.status)
-            } catch {
-                return (ok: false, status: 0)
-            }
+            await api.repost(url: url, body: body, headers: headers)
         }
 
         // 4. SubscriptionManager
@@ -334,17 +328,11 @@ public final class PaywalloClient {
         await sessionManager.restoreIfValid()
 
         // 11. Event pipeline
-        eventBatcher.initialize(
-            post: { url, body, label, priority in
-                await api.postWithQueue(url: url, payload: body, label: label, priority: priority)
-            },
-            contextProvider: { api.getEventContext() },
+        eventBatcher.connect(
+            to: api,
             distinctIdProvider: { [weak self] in self?.identityManager.getDistinctId() ?? "" },
             debug: debug
         )
-        eventBatcher.setDurablePost { url, body, label in
-            await api.postDurably(url: url, payload: body, label: label)
-        }
 
         // 11b. Session tracking + lifecycle
         let tracking = SessionTracking(
@@ -398,9 +386,7 @@ public final class PaywalloClient {
             distinctIdProvider: { [weak self] in self?.identityManager.getDistinctId() },
             debug: debug
         )
-        iap.onSaleSettled = { [weak self] in
-            Task { await self?.subscriptionManager.onPurchaseComplete() }
-        }
+        iap.keepFresh(subscriptionManager)
         iap.setTransactionEmitter(emitter)
         self.iapService = iap
         self.transactionEmitter = emitter
@@ -966,7 +952,7 @@ public final class PaywalloClient {
 
     /// - Warning: No-op. Clears the durable critical-retry store instead.
     @available(*, deprecated, message: "Fila offline removida em 2.9.0; limpa o PendingRetry, sai na 3.0.0.")
-    public func clearOfflineQueue() async { await PendingRetry.shared.clear() }
+    public func clearOfflineQueue() async { await PendingRetry.shared.clearKeepingSales() }
 
     /// - Warning: No-op. `PendingRetry` drains itself on a 30s timer and on network recovery.
     @available(*, deprecated, message: "Fila offline removida em 2.9.0; no-op, sai na 3.0.0.")
@@ -1222,9 +1208,7 @@ public final class PaywalloClient {
                     paywallId: paywallId,
                     variantId: variantId
                 )
-                if result.success { return .purchased }
-                if result.pending { return .pending }
-                return result.error?.userCancelled == true ? .cancelled : .failed
+                return PaywallPurchaseStatus(result)
             },
             restore: { [weak self] in
                 let distinctId = self?.identityManager.getDistinctId()
@@ -1233,6 +1217,7 @@ public final class PaywalloClient {
                 _ = try? await self?.subscriptionManager.restorePurchases()
                 return await !iap.restore(distinctId: distinctId).isEmpty
             },
+            abandonPurchase: { iap.abandonPurchase() },
             onPurchaseApproved: { iap.onPurchaseApproved($0) },
             track: { [weak self] name, properties in
                 self?.eventBatcher.enqueue(name: name, properties: properties, priority: .critical)

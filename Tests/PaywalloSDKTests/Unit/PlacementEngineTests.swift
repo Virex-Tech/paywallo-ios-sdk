@@ -242,11 +242,239 @@ final class PlacementEngineTests: XCTestCase {
         await register(makeEngine())
         slow("/paywall-config", seconds: 3)
         results = []
+        let engine = makeEngine()
+        // The config request in flight means the automatics are already queued ahead.
+        await waitForRequests("/paywall-config", 2)
 
-        let seconds = await elapsed { await register(makeEngine()) }
+        let seconds = await elapsed { await register(engine) }
 
         XCTAssertLessThan(seconds, 1.5)
         XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+    }
+
+    private func waitForRequests(_ fragment: String, _ count: Int = 1) async {
+        for _ in 0..<400 where StubProtocol.paths().filter({ $0.contains(fragment) }).count < count {
+            try? await Task.sleep(nanoseconds: 5_000_000)
+        }
+    }
+
+    private func pause(_ milliseconds: UInt64) async {
+        try? await Task.sleep(nanoseconds: milliseconds * 1_000_000)
+    }
+
+    /// `exitOfferConfig` with the content of the offer taking `seconds`.
+    private func serveSlowOffer(seconds: Double) {
+        serve(exitOfferConfig())
+        slow("22222222", seconds: seconds)
+    }
+
+    // MARK: - Exit offers
+
+    func testNoExitOfferAfterAPaywallThatNeverAppeared() async {
+        serve(exitOfferConfig())
+        presenter.act = { _, _ in .declined }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    func testAPaywallAlreadyPaidReceivesNoOffer() async {
+        serveSlowOffer(seconds: 0.2)
+        presenter.act = { [weak self] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            events.onCustomPlacement("offer", [:])
+            // Paid, but still leaving the screen while the offer finishes loading.
+            events.onFinish(false)
+            await self?.pause(800)
+            return .purchased
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.dismissals, 0)
+        XCTAssertEqual(presenter.presented.count, 1)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testClosingDoesNotWaitForAnOfferStillLoading() async {
+        serveSlowOffer(seconds: 3)
+        presenter.act = { [weak self] _, events in
+            events.onVisible()
+            events.onCustomPlacement("offer", [:])
+            await self?.pause(100)
+            return .purchased
+        }
+        let engine = makeEngine()
+
+        let seconds = await elapsed { await register(engine) }
+
+        XCTAssertLessThan(seconds, 1.5)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testGoingBackToBuyingDropsTheOfferStillLoading() async {
+        serveSlowOffer(seconds: 0.2)
+        var dismissalsWhileBuying = -1
+        presenter.act = { [weak self, presenter] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            events.onPurchaseProblem("offer", "pro.month")
+            await self?.pause(50)
+            events.onStoreStart()
+            await self?.pause(800)
+            dismissalsWhileBuying = presenter?.dismissals ?? -1
+            return .purchased
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(dismissalsWhileBuying, 0)
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    func testNoExitOfferWhenThePaywallGaveUpOnAPurchase() async {
+        serve(exitOfferConfig())
+        presenter.act = { _, events in
+            events.onVisible()
+            events.onFinish(true)
+            return .declined
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.count, 1)
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+    }
+
+    func testAnOfferThatNeverAppearedDoesNotDecideTheResult() async {
+        serve(exitOfferConfig())
+        presenter.act = { request, events in
+            guard request.paywallId == "pw1" else { return .loadFailed }
+            events.onVisible()
+            return .declined
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.count, 2)
+        XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
+    }
+
+    func testExitOfferAfterAResetWritesNothingToTheNewUser() async {
+        serve(exitOfferConfig())
+        var engine: PlacementEngine!
+        var updated = 0
+        engine = makeEngine(configure: { $0.updateProperties = { _ in updated += 1 } })
+        presenter.act = { request, events in
+            events.onVisible()
+            if request.paywallId == "pw1" {
+                await engine.clear()
+            } else {
+                events.onUserAttributes(["plan": .string("x")])
+            }
+            return .declined
+        }
+
+        await register(engine)
+        await pause(100)
+
+        XCTAssertEqual(presenter.presented.map(\.paywallId), ["pw1", "pw2"])
+        XCTAssertNil(engine.runtime?.store.state.occurrences["paywall_decline"])
+        XCTAssertTrue(engine.runtime?.store.state.assignments.isEmpty ?? false)
+        XCTAssertTrue(engine.runtime?.store.state.hits.isEmpty ?? false)
+        XCTAssertEqual(updated, 0)
+    }
+
+    // MARK: - dismissPaywall()
+
+    func testDismissDuringTheDecisionCancelsTheOpening() async {
+        serve(config())
+        var engine: PlacementEngine!
+        var armed = false
+        engine = makeEngine(configure: { dependencies in
+            dependencies.remoteSubscription = {
+                await MainActor.run { if armed { engine.dismiss() } }
+                return nil
+            }
+        })
+        await engine.preload([])
+        armed = true
+
+        await register(engine)
+
+        XCTAssertTrue(presenter.presented.isEmpty)
+    }
+
+    func testDismissDoesNotWaitForTheContent() async {
+        serve(config())
+        slow("/paywall-content/", seconds: 3)
+        let engine = makeEngine()
+        let running = Task { await register(engine) }
+        // Decided, so the session that waits for the content exists.
+        // A thread still asleep from an earlier test may delay the config.
+        for _ in 0..<2000 where triggers().isEmpty { await pause(5) }
+        await pause(50)
+
+        let seconds = await elapsed {
+            engine.dismiss()
+            await running.value
+        }
+
+        XCTAssertLessThan(seconds, 1.5)
+    }
+
+    func testDismissWhileTheOfferReplacesThePaywallCancelsIt() async {
+        serve(exitOfferConfig())
+        var engine: PlacementEngine!
+        engine = makeEngine()
+        presenter.act = { [weak self, presenter] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            events.onCustomPlacement("offer", [:])
+            let outcome = await presenter!.waitForDismiss()
+            engine.dismiss()
+            await self?.pause(100)
+            return outcome
+        }
+
+        await register(engine)
+
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    // MARK: - Without a cached config
+
+    func testAutomaticWaitsForTheFirstConfig() async {
+        serve(config(placement: "app_launch"))
+        slow("/paywall-config", seconds: 0.3)
+
+        _ = makeEngine()
+        for _ in 0..<400 where presenter.presented.isEmpty { await pause(5) }
+
+        XCTAssertEqual(presenter.presented.first?.tracking.placement, "app_launch")
+    }
+
+    func testAutomaticWaitingForTheConfigDoesNotHoldTheApp() async {
+        serve(config())
+        slow("/paywall-config", seconds: 2)
+        presenter.isAvailable = false
+        let engine = makeEngine()
+        await waitForRequests("/paywall-config")
+
+        let seconds = await elapsed { await register(engine) }
+
+        XCTAssertLessThan(seconds, 1)
+        XCTAssertEqual(results, ["error:no_presenter"])
+    }
+
+    func testThePresenterGetsTheDeadlineOfTheDownload() async {
+        serve(config())
+
+        await register(makeEngine())
+
+        XCTAssertNotNil(presenter.presented.first?.deadline)
     }
 
     func testSlowContentIsLoadFailedAtTheSingleDeadline() async {
@@ -533,5 +761,42 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: ["?"], remote: nil, products: products).status, .active)
         let none = SubscriptionStatusResponse(hasActiveSubscription: false, subscription: nil)
         XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: [], remote: none, products: products).status, .inactive)
+    }
+
+    func testActiveConfirmedAfterTheExpiryHoldsForOneHour() {
+        let expiry = Date(timeIntervalSince1970: 1_800_000_000)
+        let remote = SubscriptionStatusResponse(
+            hasActiveSubscription: true,
+            subscription: TestFactories.makeSubscription(expiresAt: ISO8601DateFormatter().string(from: expiry))
+        )
+        func status(confirmed: TimeInterval?, now: TimeInterval) -> SubscriptionSnapshot.Status {
+            SubscriptionSnapshot.resolve(
+                localProductIds: [], remote: remote, products: [:],
+                confirmedAt: confirmed.map { expiry.addingTimeInterval($0) }, now: expiry.addingTimeInterval(now)
+            ).status
+        }
+        XCTAssertEqual(status(confirmed: 0, now: 60), .active)
+        XCTAssertEqual(status(confirmed: 60, now: 3659), .active)
+        XCTAssertEqual(status(confirmed: 60, now: 3660), .inactive)
+        XCTAssertEqual(status(confirmed: -60, now: 60), .inactive)
+        XCTAssertEqual(status(confirmed: nil, now: 60), .inactive)
+        XCTAssertEqual(status(confirmed: -60, now: -30), .active)
+    }
+
+    func testUnknownVariantTypeIsNeitherShownNorPreloaded() throws {
+        let document = #"""
+        {"schemaVersion":1,"campaigns":[{"id":"c","placements":["p"],"audiences":[
+          {"id":"a","epoch":1,"variants":[{"id":"v","type":"survey","paywallId":"pw","percentage":100}]}]}]}
+        """#
+        let config = try XCTUnwrap(PlacementConfigDocument.decode(Data(document.utf8)))
+        let suite = "unknown.\(UUID().uuidString)"
+        let store = PlacementStore(storage: NativeStorage(service: suite, defaults: UserDefaults(suiteName: suite)!))
+        let snapshot = PlacementSnapshot(
+            config: config, distinctId: "u", subscription: SubscriptionSnapshot(),
+            context: EvaluationContext(now: 1_800_000_000_000)
+        )
+
+        XCTAssertNil(PlacementDecision.match(config.campaigns, snapshot, store))
+        XCTAssertTrue(PlacementDecision.preloadCandidates(config.campaigns[0], snapshot, store).isEmpty)
     }
 }

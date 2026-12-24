@@ -36,6 +36,27 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   descartado por erro 4xx/5xx nem expulso da fila.
 - Compra pendente não é esquecida por um novo toque cancelado; a venda vai para o usuário
   que iniciou a compra, e renovações levam valor e moeda.
+- O SDK só finaliza na loja a transação que ele iniciou; as demais são registradas uma vez
+  e continuam abertas para o app. Acesso recebido por família, organização ou grupo vale
+  para o acesso, mas não é registrado como venda.
+- Venda sem valor ou moeda não é enviada nem finalizada: fica para uma nova tentativa.
+- `clearOfflineQueue()` não apaga mais eventos de venda (`deleteUserData()` apaga), e o
+  reenvio usa a `appKey` atual.
+- Paywalls v2: paywall sem produto da Apple abre; oferta de saída só depois de um paywall
+  que apareceu e não terminou em compra ou restauração, sem atrasar o fechamento; nada é
+  gravado no usuário novo após `reset()`.
+- Paywalls v2: a loja que não responde não prende o usuário (busca do produto com prazo de
+  10 s; o fechamento espera a compra ou restauração por até 15 s).
+- Uma resposta "sem assinatura" do servidor não é guardada em cache por 10 minutos após uma
+  venda, e um status de assinatura desconhecido não derruba mais a resposta.
+- A página do paywall v2 calcula o preço por período; o SDK não o envia mais a ela.
+- Paywalls v2: assinatura que o servidor confirma como ativa já depois do vencimento
+  (carência, renovação a caminho) vale por 1 h; confirmada antes, deixa de valer no
+  vencimento, e o SDK pergunta de novo antes de decidir.
+- Paywalls v2: variante de um tipo que esta versão não conhece não é exibida nem
+  pré-carregada.
+- A folha de compra é ancorada na tela (`purchase(confirmIn:)` a partir do iOS 17); sem
+  âncora a compra pode ficar pendente para sempre no iOS 27.
 
 ## [2.11.0] - 2026-12-21
 
