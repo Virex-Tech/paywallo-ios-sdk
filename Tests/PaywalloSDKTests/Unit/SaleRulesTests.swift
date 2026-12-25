@@ -450,6 +450,18 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
     }
 
+    func testFamilySharingFromTheSheetIsARestore() async {
+        let id = newId()
+
+        let result = await buy(FakeTransaction(id: id, originalID: id, ownershipType: .familyShared))
+
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertEqual(finished.value, 0)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
     // MARK: - The sheet and the listener deliver the same transaction
 
     func testTheListenerDuringTheSheet() async {
@@ -497,6 +509,37 @@ final class SaleRulesTests: XCTestCase {
 
             assertRecordedOnce(id, isRenewal)
         }
+    }
+
+    /// A cancelled caller still waits for who is recording, and never past the limit.
+    func testACancelledCallerWaitsForTheRecording() async {
+        let service = service!
+        let finished = finished
+        let sale = SaleFacts(productId: "p", transactionId: "t1", price: 9.9, currency: "BRL")
+        spy.onRecord = { try? await Task.sleep(nanoseconds: 300_000_000) }
+        let listener = Task { await service.settle(sale, paywallId: nil, variantId: nil, finish: {}) }
+        try? await Task.sleep(nanoseconds: 50_000_000)
+
+        let sheet = Task {
+            await service.settle(sale, paywallId: nil, variantId: nil, finish: { finished.add() })
+        }
+        sheet.cancel()
+
+        let settled = await sheet.value
+        XCTAssertTrue(settled)
+        XCTAssertEqual(finished.value, 1)
+        _ = await listener.value
+        XCTAssertEqual(spy.sent, ["t1:completed:current"])
+
+        XCTAssertTrue(ledger.claim("t2"))
+        let stuck = SaleFacts(productId: "p", transactionId: "t2", price: 9.9, currency: "BRL")
+        let began = Date()
+        let waiting = Task { await service.settle(stuck, paywallId: nil, variantId: nil, finish: {}) }
+        waiting.cancel()
+        let recorded = await waiting.value
+        XCTAssertFalse(recorded)
+        XCTAssertGreaterThan(Date().timeIntervalSince(began), 1)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
     }
 
     private func sheetTransaction(_ id: UInt64, isRenewal: Bool) -> FakeTransaction {
@@ -646,6 +689,47 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(spy.others, ["r2"])
     }
 
+    /// A known buyer does not make it old: the age does.
+    func testANewPurchaseUnderTheTokenOfAKnownBuyerIsASale() async {
+        let token = UUID()
+        ledger.recordIntent("p", distinctId: token.uuidString)
+        ledger.clearIntent("p")
+        let id = newId()
+
+        let result = await buy(FakeTransaction(id: id, originalID: id, appAccountToken: token))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+        XCTAssertEqual(spy.sent, ["\(id):completed:\(token.uuidString)"])
+        XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
+        XCTAssertNil(spy.last?["other_account"])
+        XCTAssertEqual(finished.value, 1)
+
+        setSpy()
+        service.isOpenInStore = { _ in true }
+        let old = await buy(earlier(newId(), token: token))
+        XCTAssertEqual(PaywallPurchaseStatus(old), .restored)
+        XCTAssertEqual(spy.sent.count, 1)
+        XCTAssertNil(spy.last?["paywall_id"])
+    }
+
+    func testDeletingTheUserForgetsTheOpenPurchases() async {
+        for slot in ["attempt", "pending", "failed"] {
+            setSpy()
+            ledger.recordIntent("p", distinctId: "erased")
+            ledger.recordIntent("other", distinctId: "kept")
+            if slot == "pending" { ledger.markPending("p") }
+            if slot == "failed" { ledger.markFailed("p") }
+
+            ledger.forgetBuyer("erased")
+            await service.process(delivery(slot))
+
+            XCTAssertEqual(spy.sent, ["\(slot):completed:current"])
+            let reopened = PurchaseLedger(storage: storage)
+            XCTAssertNil(reopened.intent(productId: "p", purchaseDate: Date()), slot)
+            XCTAssertEqual(reopened.intent(productId: "other", purchaseDate: Date())?.distinctId, "kept", slot)
+        }
+    }
+
     /// Old installs keep a `distinctId` apart from the anonymous id that went as the token.
     func testTheTokenOfTheAnonymousIdIsTheCurrentUser() async {
         let token = UUID()
@@ -685,6 +769,27 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(spy.sent, ["\(id):completed:buyer"], "the sale is recorded all the same")
         let third = await buy(FakeTransaction(id: newId(), originalID: 5, isConsumable: true))
         XCTAssertTrue(third.success)
+    }
+
+    /// Open, it would come back in place of every new purchase. Only the sheet finishes it.
+    func testTheConsumableOfAnotherAccountIsFinishedByTheSheet() async {
+        let id = newId()
+        let finished = finished
+        let coins = FakeTransaction(
+            id: id, originalID: id, isConsumable: true, appAccountToken: UUID(), onFinish: { finished.add() }
+        )
+        spy.accepts = false
+        _ = await buy(coins)
+        XCTAssertEqual(finished.value, 0, "not before the event is recorded")
+        spy.accepts = true
+
+        await service.process(service.incoming(coins, type: .renewed))
+        XCTAssertEqual(finished.value, 0)
+
+        _ = await buy(coins)
+        XCTAssertEqual(finished.value, 1)
+        XCTAssertEqual(spy.sent, ["\(id):completed:current"])
+        XCTAssertEqual(spy.others, [String(id)])
     }
 
     // MARK: - Helpers of the sheet

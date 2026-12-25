@@ -73,8 +73,11 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   virando venda.
 - Transação com o `appAccountToken` de alguém que não comprou neste aparelho (outro aparelho da
   mesma conta Apple, ou token definido por outro SDK) continua registrada uma vez, agora com
-  `other_account: true` no evento `transaction`. Ela não é finalizada nem responde à compra em
-  aberto. Venda e renovação de quem comprou neste aparelho vão para essa pessoa.
+  `other_account: true` no evento `transaction`. Ela não responde à compra em aberto nem é
+  finalizada, salvo o consumível que a loja devolve ao tocar em comprar: aberto, ele impediria a
+  compra nova. Venda e renovação de quem comprou neste aparelho vão para essa pessoa.
+- Tocar em comprar o que a família já compartilha fecha como restauração, sem registrar venda.
+- `deleteUserData()` também esquece as compras em aberto do usuário apagado.
 - Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha.
 - A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
   finalizada.

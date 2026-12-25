@@ -483,6 +483,8 @@ public final class IAPService: @unchecked Sendable {
         variantId: String?,
         before: PurchaseLedger.BeforeSheet
     ) async -> Bool {
+        // Access shared by a family is not a sale. Not started here, so left open for the app.
+        guard transaction.ownershipType == .purchased else { return false }
         let finish: () async -> Void = { await StoreKitManager.shared.finishOnce(transaction) }
         var sale = facts
         var owner = distinctId
@@ -491,12 +493,13 @@ public final class IAPService: @unchecked Sendable {
         let hasOtherToken = token != nil && token != PurchaseLedger.accountToken(for: distinctId)
         if hasOtherToken {
             let buyer = self.buyer(of: token)
-            // Of nobody known here: recorded, but not finished nor taken as an answer to a purchase.
+            // Of nobody known here: recorded, but not taken as an answer to a purchase. Only a
+            // consumable is finished: while open, the store returns it in place of a new one.
             if buyer == nil, !ledger.isOwned(sale.transactionId) {
                 if transaction.isRenewal { sale.kind = "renewed" }
                 sale.distinctId = distinctId
                 sale.isOtherAccount = true
-                await settle(sale, paywallId: nil, variantId: nil) {}
+                await settle(sale, paywallId: nil, variantId: nil, finish: transaction.isConsumable ? finish : {})
                 return false
             }
             owner = buyer ?? distinctId
@@ -509,7 +512,7 @@ public final class IAPService: @unchecked Sendable {
         }
 
         let age = transaction.signedDate.timeIntervalSince(transaction.purchaseDate)
-        if hasOtherToken || age > Self.newPurchaseSeconds {
+        if age > Self.newPurchaseSeconds {
             // An earlier purchase, never recorded: with a trace of ours it is a sale that got lost.
             if let lost = ledger.earlierIntent(
                 productId: sale.productId, purchaseDate: transaction.purchaseDate, accountToken: token, before: before
@@ -596,7 +599,8 @@ public final class IAPService: @unchecked Sendable {
         for _ in 0..<Self.settleChecks where !ledger.wasEmitted(key) {
             guard ledger.claim(key) else {
                 // The listener and the sheet may deliver it together: wait for who is recording it.
-                try? await Task.sleep(nanoseconds: 20_000_000)
+                // In its own task: a cancelled caller would not wait at all.
+                await Task<Void, Never> { try? await Task.sleep(nanoseconds: 20_000_000) }.value
                 continue
             }
             let sent = await transactionEmitter?.emitSale(sale, paywallId: paywallId, variantId: variantId) ?? false

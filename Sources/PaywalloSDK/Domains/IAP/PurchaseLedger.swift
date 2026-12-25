@@ -105,9 +105,14 @@ final class PurchaseLedger: @unchecked Sendable {
         locked { state.buyers?.last { Self.accountToken(for: $0) == token } }
     }
 
-    /// `deleteUserData()`.
+    /// `deleteUserData()`: a late approval must not recreate the erased user on the server.
     func forgetBuyer(_ distinctId: String) {
-        mutate { state in _ = state.buyers?.removeAll { $0 == distinctId } }
+        mutate { state in
+            state.buyers = state.buyers?.filter { $0 != distinctId }
+            state.attempts = state.attempts.filter { $0.value.distinctId != distinctId }
+            state.pending = state.pending.filter { $0.value.distinctId != distinctId }
+            state.failed = state.failed?.filter { $0.value.distinctId != distinctId }
+        }
     }
 
     /// The purchase about to open the store sheet.
