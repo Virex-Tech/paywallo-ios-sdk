@@ -16,3 +16,7 @@ jobs:
 
       - name: Run tests
         run: swift test
+
+      # O swift test roda no macOS e pula o que é UIKit.
+      - name: Build for iOS
+        run: xcodebuild build -scheme PaywalloSDK -destination "generic/platform=iOS Simulator" CODE_SIGNING_ALLOWED=NO
