@@ -4,8 +4,10 @@ import Foundation
 struct BridgeMessageV2: Equatable {
     enum Body: Equatable {
         case ready, close, restore, requestReview
-        case purchase(productId: String)
-        case openURL(String)
+        case purchase(productId: String, closeOnSuccess: Bool)
+        case openURL(String, inApp: Bool)
+        case customCallback(callbackId: String, name: String, variables: [String: JSONValue])
+        case formResponse(formId: String, answers: [String: JSONValue])
         case haptic(String)
         case customAction(name: String)
         case customPlacement(name: String, params: [String: JSONValue])
@@ -16,6 +18,12 @@ struct BridgeMessageV2: Equatable {
 
     let id: String?
     let body: Body
+
+    /// What the page may ask of this SDK, sent in `context`.
+    static let capabilities = [
+        "purchase-outcome", "purchase-stay-open", "custom-callback", "form-response", "open-url-mode",
+    ]
+    private static let maxCallbackValues = 20
 
     private static let hapticStyles: Set<String> = [
         "light", "medium", "heavy", "soft", "rigid", "success", "warning", "error", "selection",
@@ -36,8 +44,23 @@ struct BridgeMessageV2: Equatable {
         case "close": body = .close
         case "restore": body = .restore
         case "request-review": body = .requestReview
-        case "purchase": body = text("productId").map { .purchase(productId: $0) }
-        case "open-url": body = text("url").map { .openURL($0) }
+        case "purchase":
+            // Only the boolean `false` keeps the paywall open.
+            let closes = payload["closeOnSuccess"] != .bool(false)
+            body = text("productId").map { .purchase(productId: $0, closeOnSuccess: closes) }
+        case "open-url":
+            let inApp = payload["mode"] == .string("in-app")
+            body = text("url").map { .openURL($0, inApp: inApp) }
+        case "custom-callback":
+            if let callbackId = text("callbackId"), let name = text("name"), PlacementName.isIdentifier(name) {
+                let variables = callbackValues(payload["variables"])
+                body = .customCallback(callbackId: callbackId, name: name, variables: variables)
+            } else {
+                body = nil
+            }
+        case "form-response":
+            let answers = (payload["answers"]?.objectValue ?? [:]).filter { isAnswer($0.value) }
+            body = answers.isEmpty ? nil : text("formId").map { .formResponse(formId: $0, answers: answers) }
         case "haptic":
             let style = text("style") ?? ""
             body = .haptic(hapticStyles.contains(style) ? style : "light")
@@ -63,6 +86,25 @@ struct BridgeMessageV2: Equatable {
         default: id = nil
         }
         return body.map { BridgeMessageV2(id: id, body: $0) }
+    }
+
+    /// `variables` and `data` of the callbacks: text, numbers and booleans, up to 20 keys.
+    static func callbackValues(_ value: JSONValue?) -> [String: JSONValue] {
+        let valid = (value?.objectValue ?? [:]).filter { isScalar($0.value) }.sorted { $0.key < $1.key }
+        return Dictionary(uniqueKeysWithValues: valid.prefix(maxCallbackValues).map { ($0.key, $0.value) })
+    }
+
+    private static func isScalar(_ value: JSONValue) -> Bool {
+        switch value {
+        case .string(let text): return text.utf16.count <= 500
+        case .number, .bool: return true
+        case .null, .array, .object: return false
+        }
+    }
+
+    private static func isAnswer(_ value: JSONValue) -> Bool {
+        guard let list = value.arrayValue else { return isScalar(value) }
+        return list.allSatisfy { $0.stringValue != nil && isScalar($0) }
     }
 
     /// Native → web. Retries for up to 5 s until the renderer registers the receiver.
@@ -101,8 +143,18 @@ enum PaywallURLPolicy {
     }
 }
 
+/// `status` of `permissionResult`: what the system says, or "unsupported" for anything but
+/// notifications and when it could not be asked.
+enum PaywallPermission {
+    static func status(_ permission: String, request: () async -> PushPermissionStatus?) async -> String {
+        guard permission == "notification" || permission == "notifications" else { return "unsupported" }
+        return await request()?.rawValue ?? "unsupported"
+    }
+}
+
 enum PaywallNotice: CaseIterable {
     case purchasePending, purchaseFailed, restoreEmpty
+    case previewInvalid, previewUnavailable, previewBusy, previewPurchase, previewAction
 
     func text(language: String) -> String {
         let table: [String]
@@ -112,24 +164,44 @@ enum PaywallNotice: CaseIterable {
                 "Sua compra está pendente de aprovação.",
                 "Não foi possível concluir a compra. Tente novamente.",
                 "Nenhuma compra para restaurar.",
+                "Prévia inválida ou vencida",
+                "Não foi possível abrir a prévia agora.",
+                "Feche o paywall aberto para ver a prévia.",
+                "Compras ficam desativadas na prévia.",
+                "Essa ação não funciona na prévia.",
             ]
         case "es":
             table = [
                 "Tu compra está pendiente de aprobación.",
                 "No se pudo completar la compra. Inténtalo de nuevo.",
                 "No hay compras para restaurar.",
+                "Vista previa no válida o vencida",
+                "No se pudo abrir la vista previa ahora.",
+                "Cierra el paywall abierto para ver la vista previa.",
+                "Las compras están desactivadas en la vista previa.",
+                "Esta acción no funciona en la vista previa.",
             ]
         default:
             table = [
                 "Your purchase is pending approval.",
                 "The purchase could not be completed. Please try again.",
                 "There are no purchases to restore.",
+                "This preview is invalid or has expired",
+                "The preview could not be opened right now.",
+                "Close the open paywall to see the preview.",
+                "Purchases are disabled in the preview.",
+                "This action does not work in the preview.",
             ]
         }
         switch self {
         case .purchasePending: return table[0]
         case .purchaseFailed: return table[1]
         case .restoreEmpty: return table[2]
+        case .previewInvalid: return table[3]
+        case .previewUnavailable: return table[4]
+        case .previewBusy: return table[5]
+        case .previewPurchase: return table[6]
+        case .previewAction: return table[7]
         }
     }
 }

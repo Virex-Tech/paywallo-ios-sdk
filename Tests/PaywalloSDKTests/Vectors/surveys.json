@@ -1,0 +1,1355 @@
+{
+	"version": 1,
+	"description": "Pesquisas do paywall (CONTRATO §8, PARIDADE §4). parse: input = paywalls[id].surveys (ausente = campo não veio). draw: bucket = murmur3_x86_32(utf8(distinctId + \":\" + key), 0) mod 100. moments: paywall com uma pesquisa close e uma purchase sorteadas, showClose verdadeiro salvo indicado, e campanha em paywall_decline; store unconfirmed = erro sem saber se cobrou; approved = aviso de compra paga fora da resposta; app = chamada do app; waitMs = tempo passado. survey = pesquisa na tela ao fim dos passos; closesAs = resultado já decidido (null = segue aberto); exitOffer = a oferta de saída abre depois que a pesquisa sai (respondida ou fechada), ou na hora se não houver pesquisa; app reset = o app trocou de usuário. customText: expected null = não envia; input em texto ou {\"utf16\": [unidades]}, o texto montado com essas unidades UTF-16 na ordem (usado para surrogate solto, que leitor de JSON estrito recusa). events: properties null = nenhum evento.",
+	"parse": [
+		{
+			"name": "pesquisa completa",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "sem o campo",
+			"expected": []
+		},
+		{
+			"name": "campo nulo",
+			"input": null,
+			"expected": []
+		},
+		{
+			"name": "campo que não é lista",
+			"input": "x",
+			"expected": []
+		},
+		{
+			"name": "itens que não são pesquisa",
+			"input": [null, 1, "a", {}],
+			"expected": []
+		},
+		{
+			"name": "sem id",
+			"input": [
+				{
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "título vazio",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "título que não é texto",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": 3,
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "momento desconhecido",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "open",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "sem percentage",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "percentage em texto",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": "50"
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "options que não é lista",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": null,
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "opção quebrada sai",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						null,
+						{
+							"id": "x"
+						},
+						{
+							"title": "y"
+						},
+						{
+							"id": "",
+							"title": "z"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "sem opção válida e sem outro",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [],
+					"allowOther": false,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": []
+		},
+		{
+			"name": "só outro",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "showClose ausente vale verdadeiro",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "showClose falso",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": false,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": false,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "allowOther só com booleano verdadeiro",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": "true",
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": false,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "mensagem vazia vira nula",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": "",
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "campo desconhecido é ignorado",
+			"input": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50,
+					"extra": 1
+				}
+			],
+			"expected": [
+				{
+					"id": "5a0c1d2e-0000-4000-8000-000000000001",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "uma por momento, a primeira",
+			"input": [
+				{
+					"id": "a",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				},
+				{
+					"id": "b",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				},
+				{
+					"id": "c",
+					"showOn": "purchase",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "a",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				},
+				{
+					"id": "c",
+					"showOn": "purchase",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		},
+		{
+			"name": "quebrada não toma o lugar da boa",
+			"input": [
+				{
+					"id": "a",
+					"showOn": "close",
+					"title": "",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				},
+				{
+					"id": "b",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			],
+			"expected": [
+				{
+					"id": "b",
+					"showOn": "close",
+					"title": "Por que não assinou?",
+					"message": null,
+					"options": [
+						{
+							"id": "o1",
+							"title": "Caro"
+						},
+						{
+							"id": "o2",
+							"title": "Depois"
+						}
+					],
+					"allowOther": true,
+					"showClose": true,
+					"percentage": 50
+				}
+			]
+		}
+	],
+	"draw": [
+		{
+			"name": "percentage igual ao bucket fica fora",
+			"distinctId": "user-7",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 37,
+			"percentage": 37,
+			"shown": false
+		},
+		{
+			"name": "percentage um acima do bucket entra",
+			"distinctId": "user-7",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 37,
+			"percentage": 38,
+			"shown": true
+		},
+		{
+			"name": "bucket 0 entra com 1",
+			"distinctId": "user-32",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 0,
+			"percentage": 1,
+			"shown": true
+		},
+		{
+			"name": "bucket 0 fica fora com 0",
+			"distinctId": "user-32",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 0,
+			"percentage": 0,
+			"shown": false
+		},
+		{
+			"name": "bucket 99 entra com 100",
+			"distinctId": "user-95",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 99,
+			"percentage": 100,
+			"shown": true
+		},
+		{
+			"name": "bucket 99 fica fora com 99",
+			"distinctId": "user-95",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 99,
+			"percentage": 99,
+			"shown": false
+		},
+		{
+			"name": "distinctId fora do ASCII (UTF-8)",
+			"distinctId": "usuária-ção-😀",
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"key": "survey:5a0c1d2e-0000-4000-8000-000000000001",
+			"bucket": 4,
+			"percentage": 50,
+			"shown": true
+		}
+	],
+	"moments": [
+		{
+			"name": "fechou sem comprar",
+			"steps": [
+				{
+					"web": "close"
+				}
+			],
+			"survey": "close",
+			"closesAs": "declined",
+			"exitOffer": true
+		},
+		{
+			"name": "compra cancelada e fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": "close",
+			"closesAs": "declined",
+			"exitOffer": true
+		},
+		{
+			"name": "compra com erro confirmado e fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "failed"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": "close",
+			"closesAs": "declined",
+			"exitOffer": true
+		},
+		{
+			"name": "compra pendente e fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "pending"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": "close",
+			"closesAs": "declined",
+			"exitOffer": true
+		},
+		{
+			"name": "erro sem desfecho e fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "unconfirmed"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "loja muda por 15 s",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"web": "close"
+				},
+				{
+					"waitMs": 15000
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "compra concluída",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "purchased"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "pendente aprovada com o paywall aberto",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "pending"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "aprovada depois do cancelado",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "manteve aberto: não aparece na compra",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "purchased"
+				}
+			],
+			"survey": null,
+			"closesAs": null,
+			"exitOffer": false
+		},
+		{
+			"name": "manteve aberto e o usuário fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "purchased"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "manteve aberto, segunda compra cancelada e fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "purchased"
+				},
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "manteve aberto, restaurou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "purchased"
+				},
+				{
+					"web": "restore"
+				},
+				{
+					"store": "restored"
+				}
+			],
+			"survey": "purchase",
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "manteve aberto e o app fechou",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "purchased"
+				},
+				{
+					"app": "dismiss"
+				}
+			],
+			"survey": null,
+			"closesAs": "purchased",
+			"exitOffer": false
+		},
+		{
+			"name": "restauração",
+			"steps": [
+				{
+					"web": "restore"
+				},
+				{
+					"store": "restored"
+				}
+			],
+			"survey": null,
+			"closesAs": "restored",
+			"exitOffer": false
+		},
+		{
+			"name": "app fechou antes do usuário",
+			"steps": [
+				{
+					"app": "dismiss"
+				}
+			],
+			"survey": null,
+			"closesAs": "programmatic",
+			"exitOffer": false
+		},
+		{
+			"name": "paywall nunca apareceu",
+			"steps": [
+				{
+					"web": "close"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false,
+			"paywallAppears": false
+		},
+		{
+			"name": "app fechou com a pesquisa aberta",
+			"steps": [
+				{
+					"web": "close"
+				},
+				{
+					"app": "dismiss"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "reset com a pesquisa de close aberta",
+			"steps": [
+				{
+					"web": "close"
+				},
+				{
+					"app": "reset"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "reset antes de fechar",
+			"steps": [
+				{
+					"app": "reset"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "pagamento chega com a pesquisa de close aberta",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"web": "close"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": false
+		},
+		{
+			"name": "voltar com showClose falso não sai",
+			"steps": [
+				{
+					"web": "close"
+				},
+				{
+					"web": "back"
+				}
+			],
+			"survey": "close",
+			"closesAs": "declined",
+			"exitOffer": true,
+			"showClose": false
+		},
+		{
+			"name": "voltar com showClose sai",
+			"steps": [
+				{
+					"web": "close"
+				},
+				{
+					"web": "back"
+				}
+			],
+			"survey": null,
+			"closesAs": "declined",
+			"exitOffer": true
+		}
+	],
+	"customText": [
+		{
+			"name": "texto comum",
+			"input": "muito caro",
+			"expected": "muito caro"
+		},
+		{
+			"name": "espaços nas pontas saem",
+			"input": "  caro \n",
+			"expected": "caro"
+		},
+		{
+			"name": "só espaços não envia",
+			"input": " \n ",
+			"expected": null
+		},
+		{
+			"name": "500 fica inteiro",
+			"input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		},
+		{
+			"name": "501 é cortado",
+			"input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		},
+		{
+			"name": "emoji na borda conta um code point e fica inteiro",
+			"input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀😀",
+			"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa😀"
+		},
+		{
+			"name": "500 emojis ficam inteiros",
+			"input": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+			"expected": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+		},
+		{
+			"name": "sequência com ZWJ é cortada por code point",
+			"input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa👩\u200d💻",
+			"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa👩"
+		},
+		{
+			"name": "NUL sai",
+			"input": "a\u0000b",
+			"expected": "ab"
+		},
+		{
+			"name": "NUL e espaços: limpa antes de aparar",
+			"input": " \u0000 caro \u0000 ",
+			"expected": "caro"
+		},
+		{
+			"name": "surrogate alto solto sai",
+			"input": {
+				"utf16": [97, 55296, 98]
+			},
+			"expected": "ab"
+		},
+		{
+			"name": "surrogate baixo solto sai",
+			"input": {
+				"utf16": [97, 56320, 98]
+			},
+			"expected": "ab"
+		},
+		{
+			"name": "só NUL e surrogate não envia",
+			"input": {
+				"utf16": [0, 55296]
+			},
+			"expected": null
+		},
+		{
+			"name": "o corte conta depois da limpeza",
+			"input": "\u0000aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+			"expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+		}
+	],
+	"events": [
+		{
+			"name": "opção ao desistir",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "close",
+			"optionId": "o2",
+			"properties": {
+				"survey_id": "5a0c1d2e-0000-4000-8000-000000000001",
+				"paywall_id": "d0000000-0000-4000-8000-000000000001",
+				"option_id": "o2",
+				"show_on": "close",
+				"campaign_id": "c0000000-0000-4000-8000-000000000001",
+				"audience_id": "a0000000-0000-4000-8000-000000000001",
+				"variant_id": "b0000000-0000-4000-8000-000000000001"
+			}
+		},
+		{
+			"name": "opção depois de comprar",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "purchase",
+			"optionId": "o1",
+			"properties": {
+				"survey_id": "5a0c1d2e-0000-4000-8000-000000000001",
+				"paywall_id": "d0000000-0000-4000-8000-000000000001",
+				"option_id": "o1",
+				"show_on": "purchase",
+				"campaign_id": "c0000000-0000-4000-8000-000000000001",
+				"audience_id": "a0000000-0000-4000-8000-000000000001",
+				"variant_id": "b0000000-0000-4000-8000-000000000001"
+			}
+		},
+		{
+			"name": "outro leva o texto",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "close",
+			"optionId": "other",
+			"text": "  muito caro ",
+			"properties": {
+				"survey_id": "5a0c1d2e-0000-4000-8000-000000000001",
+				"paywall_id": "d0000000-0000-4000-8000-000000000001",
+				"option_id": "other",
+				"custom_text": "muito caro",
+				"show_on": "close",
+				"campaign_id": "c0000000-0000-4000-8000-000000000001",
+				"audience_id": "a0000000-0000-4000-8000-000000000001",
+				"variant_id": "b0000000-0000-4000-8000-000000000001"
+			}
+		},
+		{
+			"name": "opção comum não leva texto",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "close",
+			"optionId": "o1",
+			"text": "ignorado",
+			"properties": {
+				"survey_id": "5a0c1d2e-0000-4000-8000-000000000001",
+				"paywall_id": "d0000000-0000-4000-8000-000000000001",
+				"option_id": "o1",
+				"show_on": "close",
+				"campaign_id": "c0000000-0000-4000-8000-000000000001",
+				"audience_id": "a0000000-0000-4000-8000-000000000001",
+				"variant_id": "b0000000-0000-4000-8000-000000000001"
+			}
+		},
+		{
+			"name": "outro sem texto não envia",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "close",
+			"optionId": "other",
+			"text": "   ",
+			"properties": null
+		},
+		{
+			"name": "opção desconhecida não envia",
+			"paywallId": "d0000000-0000-4000-8000-000000000001",
+			"tracking": {
+				"campaignId": "c0000000-0000-4000-8000-000000000001",
+				"audienceId": "a0000000-0000-4000-8000-000000000001",
+				"variantId": "b0000000-0000-4000-8000-000000000001"
+			},
+			"surveyId": "5a0c1d2e-0000-4000-8000-000000000001",
+			"showOn": "close",
+			"optionId": "nope",
+			"properties": null
+		}
+	]
+}

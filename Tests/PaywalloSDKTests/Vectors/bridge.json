@@ -1,0 +1,1204 @@
+{
+	"version": 1,
+	"description": "variablesCount / dataCount: o SDK fica com essa quantidade de chaves (quais, não é garantido); compare só a quantidade e que cada chave e valor veio da entrada (payload.variables ou appReply.data). Em nativeToWeb, message e reads trazem um exemplo válido.",
+	"webToNative": [
+		{
+			"name": "compra padrão fecha",
+			"message": {
+				"id": "s-1",
+				"type": "purchase",
+				"payload": { "productId": "11111111-1111-4111-8111-111111111111" }
+			},
+			"parsed": {
+				"type": "purchase",
+				"productId": "11111111-1111-4111-8111-111111111111",
+				"closeOnSuccess": true
+			}
+		},
+		{
+			"name": "compra mantendo aberto",
+			"message": {
+				"id": "s-2",
+				"type": "purchase",
+				"payload": { "productId": "11111111-1111-4111-8111-111111111111", "closeOnSuccess": false }
+			},
+			"parsed": {
+				"type": "purchase",
+				"productId": "11111111-1111-4111-8111-111111111111",
+				"closeOnSuccess": false
+			}
+		},
+		{
+			"name": "closeOnSuccess nulo fecha",
+			"message": {
+				"id": "s-3",
+				"type": "purchase",
+				"payload": { "productId": "11111111-1111-4111-8111-111111111111", "closeOnSuccess": null }
+			},
+			"parsed": {
+				"type": "purchase",
+				"productId": "11111111-1111-4111-8111-111111111111",
+				"closeOnSuccess": true
+			}
+		},
+		{
+			"name": "closeOnSuccess em texto fecha",
+			"message": {
+				"id": "s-4",
+				"type": "purchase",
+				"payload": {
+					"productId": "11111111-1111-4111-8111-111111111111",
+					"closeOnSuccess": "false"
+				}
+			},
+			"parsed": {
+				"type": "purchase",
+				"productId": "11111111-1111-4111-8111-111111111111",
+				"closeOnSuccess": true
+			}
+		},
+		{
+			"name": "compra sem produto é ignorada",
+			"message": { "id": "s-5", "type": "purchase", "payload": { "closeOnSuccess": false } },
+			"parsed": null
+		},
+		{
+			"name": "callback com variáveis",
+			"message": {
+				"id": "s-6",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-1",
+					"name": "validate_coupon",
+					"variables": { "coupon": "NATAL", "tries": 1, "is_new": true }
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-1",
+				"name": "validate_coupon",
+				"variables": { "coupon": "NATAL", "tries": 1, "is_new": true }
+			}
+		},
+		{
+			"name": "callback descarta valor composto",
+			"message": {
+				"id": "s-7",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-2",
+					"name": "validate_coupon",
+					"variables": { "coupon": "NATAL", "extra": { "a": 1 }, "list": [1], "none": null }
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-2",
+				"name": "validate_coupon",
+				"variables": { "coupon": "NATAL" }
+			}
+		},
+		{
+			"name": "callback sem id é ignorado",
+			"message": {
+				"id": "s-8",
+				"type": "custom-callback",
+				"payload": { "name": "validate_coupon" }
+			},
+			"parsed": null
+		},
+		{
+			"name": "callback com nome inválido é ignorado",
+			"message": {
+				"id": "s-9",
+				"type": "custom-callback",
+				"payload": { "callbackId": "cb-3", "name": "Validate Coupon" }
+			},
+			"parsed": null
+		},
+		{
+			"name": "resposta de formulário",
+			"message": {
+				"id": "s-10",
+				"type": "form-response",
+				"payload": {
+					"formId": "node-form",
+					"answers": { "goal": "lose_weight", "areas": ["legs", "arms"], "rating": 4 }
+				}
+			},
+			"parsed": {
+				"type": "form-response",
+				"formId": "node-form",
+				"answers": { "goal": "lose_weight", "areas": ["legs", "arms"], "rating": 4 }
+			}
+		},
+		{
+			"name": "resposta vazia é ignorada",
+			"message": {
+				"id": "s-11",
+				"type": "form-response",
+				"payload": { "formId": "node-form", "answers": {} }
+			},
+			"parsed": null
+		},
+		{
+			"name": "link dentro do app",
+			"message": {
+				"id": "s-12",
+				"type": "open-url",
+				"payload": { "url": "https://example.com/terms", "mode": "in-app" }
+			},
+			"parsed": { "type": "open-url", "url": "https://example.com/terms", "mode": "in-app" }
+		},
+		{
+			"name": "link sem modo abre fora",
+			"message": {
+				"id": "s-13",
+				"type": "open-url",
+				"payload": { "url": "https://example.com/terms" }
+			},
+			"parsed": { "type": "open-url", "url": "https://example.com/terms", "mode": "external" }
+		},
+		{
+			"name": "modo desconhecido abre fora",
+			"message": {
+				"id": "s-14",
+				"type": "open-url",
+				"payload": { "url": "https://example.com/terms", "mode": "popup" }
+			},
+			"parsed": { "type": "open-url", "url": "https://example.com/terms", "mode": "external" }
+		},
+		{
+			"name": "ação do app",
+			"message": { "id": "s-15", "type": "custom-action", "payload": { "name": "open_chat" } },
+			"parsed": { "type": "custom-action", "name": "open_chat" }
+		},
+		{
+			"name": "placement do app",
+			"message": {
+				"id": "s-16",
+				"type": "custom-placement",
+				"payload": { "name": "show_offer", "params": { "from": "paywall" } }
+			},
+			"parsed": {
+				"type": "custom-placement",
+				"name": "show_offer",
+				"params": { "from": "paywall" }
+			}
+		},
+		{
+			"name": "atributos do usuário",
+			"message": {
+				"id": "s-17",
+				"type": "set-user-attributes",
+				"payload": { "attributes": { "goal": "lose_weight" } }
+			},
+			"parsed": { "type": "set-user-attributes", "attributes": { "goal": "lose_weight" } }
+		},
+		{
+			"name": "pedido de permissão",
+			"message": {
+				"id": "s-18",
+				"type": "request-permission",
+				"payload": { "permission": "notification" }
+			},
+			"parsed": { "type": "request-permission", "permission": "notification" }
+		},
+		{
+			"name": "pedido de avaliação",
+			"message": { "id": "s-19", "type": "request-review", "payload": {} },
+			"parsed": { "type": "request-review" }
+		},
+		{
+			"name": "página vista",
+			"message": {
+				"id": "s-20",
+				"type": "page-view",
+				"payload": { "pageId": "pagina2", "pageName": "Planos", "index": 1 }
+			},
+			"parsed": { "type": "page-view", "pageId": "pagina2", "pageName": "Planos", "index": 1 }
+		},
+		{
+			"name": "haptic de sucesso",
+			"message": { "id": "s-21", "type": "haptic", "payload": { "style": "success" } },
+			"parsed": { "type": "haptic", "style": "success" }
+		},
+		{
+			"name": "tipo desconhecido é ignorado",
+			"message": { "id": "s-22", "type": "future-thing", "payload": {} },
+			"parsed": null
+		},
+		{
+			"name": "callback fica com até 20 chaves",
+			"message": {
+				"id": "s-23",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-23",
+					"name": "validate_coupon",
+					"variables": {
+						"k01": 1,
+						"k02": 2,
+						"k03": 3,
+						"k04": 4,
+						"k05": 5,
+						"k06": 6,
+						"k07": 7,
+						"k08": 8,
+						"k09": 9,
+						"k10": 10,
+						"k11": 11,
+						"k12": 12,
+						"k13": 13,
+						"k14": 14,
+						"k15": 15,
+						"k16": 16,
+						"k17": 17,
+						"k18": 18,
+						"k19": 19,
+						"k20": 20,
+						"k21": 21
+					}
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-23",
+				"name": "validate_coupon"
+			},
+			"variablesCount": 20
+		},
+		{
+			"name": "callback não conta chave inválida no limite",
+			"message": {
+				"id": "s-24",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-24",
+					"name": "validate_coupon",
+					"variables": {
+						"x_objeto": {
+							"a": 1
+						},
+						"x_nulo": null,
+						"k01": 1,
+						"k02": 2,
+						"k03": 3,
+						"k04": 4,
+						"k05": 5,
+						"k06": 6,
+						"k07": 7,
+						"k08": 8,
+						"k09": 9,
+						"k10": 10,
+						"k11": 11,
+						"k12": 12,
+						"k13": 13,
+						"k14": 14,
+						"k15": 15,
+						"k16": 16,
+						"k17": 17,
+						"k18": 18,
+						"k19": 19,
+						"k20": 20,
+						"k21": 21
+					}
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-24",
+				"name": "validate_coupon"
+			},
+			"variablesCount": 20
+		},
+		{
+			"name": "callback descarta texto acima de 500",
+			"message": {
+				"id": "s-25",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-25",
+					"name": "validate_coupon",
+					"variables": {
+						"cabe": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						"sobra": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+					}
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-25",
+				"name": "validate_coupon",
+				"variables": {
+					"cabe": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+				}
+			}
+		},
+		{
+			"name": "callback mede texto em unidades UTF-16",
+			"message": {
+				"id": "s-26",
+				"type": "custom-callback",
+				"payload": {
+					"callbackId": "cb-26",
+					"name": "validate_coupon",
+					"variables": {
+						"cabe": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+						"sobra": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+					}
+				}
+			},
+			"parsed": {
+				"type": "custom-callback",
+				"callbackId": "cb-26",
+				"name": "validate_coupon",
+				"variables": {
+					"cabe": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀"
+				}
+			}
+		},
+		{
+			"name": "resposta só com os tipos aceitos",
+			"message": {
+				"id": "s-27",
+				"type": "form-response",
+				"payload": {
+					"formId": "node-form",
+					"answers": {
+						"texto": "a",
+						"sim": false,
+						"nota": 0,
+						"lista": ["a"],
+						"objeto": {
+							"a": 1
+						},
+						"nulo": null,
+						"mista": ["a", 1],
+						"aninhada": [["a"]]
+					}
+				}
+			},
+			"parsed": {
+				"type": "form-response",
+				"formId": "node-form",
+				"answers": {
+					"texto": "a",
+					"sim": false,
+					"nota": 0,
+					"lista": ["a"]
+				}
+			}
+		},
+		{
+			"name": "resposta descarta texto acima de 500, também em lista",
+			"message": {
+				"id": "s-28",
+				"type": "form-response",
+				"payload": {
+					"formId": "node-form",
+					"answers": {
+						"cabe": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						"sobra": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+						"lista": [
+							"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+						]
+					}
+				}
+			},
+			"parsed": {
+				"type": "form-response",
+				"formId": "node-form",
+				"answers": {
+					"cabe": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+				}
+			}
+		},
+		{
+			"name": "resposta vazia depois do filtro é ignorada",
+			"message": {
+				"id": "s-29",
+				"type": "form-response",
+				"payload": {
+					"formId": "node-form",
+					"answers": {
+						"objeto": {
+							"a": 1
+						},
+						"nulo": null
+					}
+				}
+			},
+			"parsed": null
+		}
+	],
+	"nativeToWeb": [
+		{
+			"name": "context com capacidades",
+			"message": {
+				"type": "context",
+				"data": {
+					"user": { "id": "u1" },
+					"device": { "platform": "ios", "interfaceStyle": "dark" },
+					"params": { "origem": "home" },
+					"capabilities": [
+						"purchase-outcome",
+						"purchase-stay-open",
+						"custom-callback",
+						"form-response",
+						"open-url-mode"
+					]
+				}
+			},
+			"reads": {
+				"capabilities": [
+					"purchase-outcome",
+					"purchase-stay-open",
+					"custom-callback",
+					"form-response",
+					"open-url-mode"
+				],
+				"interfaceStyle": "dark"
+			}
+		},
+		{
+			"name": "context de SDK sem capacidades",
+			"message": {
+				"type": "context",
+				"data": { "user": {}, "device": { "platform": "android" }, "params": {} }
+			},
+			"reads": { "capabilities": [], "interfaceStyle": null }
+		},
+		{
+			"name": "context com capacidades inválidas",
+			"message": {
+				"type": "context",
+				"data": { "user": {}, "device": {}, "params": {}, "capabilities": "all" }
+			},
+			"reads": { "capabilities": [], "interfaceStyle": null }
+		},
+		{
+			"name": "compra em andamento",
+			"message": { "type": "purchaseState", "data": { "isPurchasing": true } },
+			"reads": { "isPurchasing": true, "outcome": null }
+		},
+		{
+			"name": "compra concluída e aberto",
+			"message": {
+				"type": "purchaseState",
+				"data": {
+					"isPurchasing": false,
+					"outcome": "purchased",
+					"productId": "11111111-1111-4111-8111-111111111111"
+				}
+			},
+			"reads": { "isPurchasing": false, "outcome": "purchased" }
+		},
+		{
+			"name": "compra cancelada",
+			"message": {
+				"type": "purchaseState",
+				"data": {
+					"isPurchasing": false,
+					"outcome": "cancelled",
+					"productId": "11111111-1111-4111-8111-111111111111"
+				}
+			},
+			"reads": { "isPurchasing": false, "outcome": "cancelled" }
+		},
+		{
+			"name": "compra falhou",
+			"message": {
+				"type": "purchaseState",
+				"data": {
+					"isPurchasing": false,
+					"outcome": "failed",
+					"productId": "11111111-1111-4111-8111-111111111111"
+				}
+			},
+			"reads": { "isPurchasing": false, "outcome": "failed" }
+		},
+		{
+			"name": "compra pendente",
+			"message": {
+				"type": "purchaseState",
+				"data": {
+					"isPurchasing": false,
+					"outcome": "pending",
+					"productId": "11111111-1111-4111-8111-111111111111"
+				}
+			},
+			"reads": { "isPurchasing": false, "outcome": "pending" }
+		},
+		{
+			"name": "SDK antigo sem resultado",
+			"message": { "type": "purchaseState", "data": { "isPurchasing": false } },
+			"reads": { "isPurchasing": false, "outcome": null }
+		},
+		{
+			"name": "resultado desconhecido",
+			"message": {
+				"type": "purchaseState",
+				"data": { "isPurchasing": false, "outcome": "refunded" }
+			},
+			"reads": { "isPurchasing": false, "outcome": null }
+		},
+		{
+			"name": "callback com sucesso",
+			"message": {
+				"type": "callbackResult",
+				"data": { "callbackId": "cb-1", "status": "success", "data": { "discount": 20 } }
+			},
+			"reads": { "callbackId": "cb-1", "status": "success", "data": { "discount": 20 } }
+		},
+		{
+			"name": "callback recusado",
+			"message": {
+				"type": "callbackResult",
+				"data": { "callbackId": "cb-1", "status": "failure", "data": { "reason": "expired" } }
+			},
+			"reads": { "callbackId": "cb-1", "status": "failure", "data": { "reason": "expired" } }
+		},
+		{
+			"name": "callback estourou o prazo",
+			"message": {
+				"type": "callbackResult",
+				"data": { "callbackId": "cb-1", "status": "timeout" }
+			},
+			"reads": { "callbackId": "cb-1", "status": "timeout", "data": {} }
+		},
+		{
+			"name": "app sem resposta registrada",
+			"message": {
+				"type": "callbackResult",
+				"data": { "callbackId": "cb-1", "status": "unhandled" }
+			},
+			"reads": { "callbackId": "cb-1", "status": "unhandled", "data": {} }
+		},
+		{
+			"name": "app lançou erro",
+			"message": { "type": "callbackResult", "data": { "callbackId": "cb-1", "status": "error" } },
+			"reads": { "callbackId": "cb-1", "status": "error", "data": {} }
+		},
+		{
+			"name": "permissão concedida",
+			"message": {
+				"type": "permissionResult",
+				"data": { "permission": "notification", "status": "granted" }
+			},
+			"reads": { "permission": "notification", "status": "granted" }
+		},
+		{
+			"name": "permissão não suportada",
+			"message": {
+				"type": "permissionResult",
+				"data": { "permission": "camera", "status": "unsupported" }
+			},
+			"reads": { "permission": "camera", "status": "unsupported" }
+		},
+		{
+			"name": "resposta do app perde o que não cabe na ponte",
+			"appReply": {
+				"status": "success",
+				"data": {
+					"ok": true,
+					"objeto": {
+						"a": 1
+					},
+					"lista": [1],
+					"nulo": null,
+					"longo": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+					"texto": "a"
+				}
+			},
+			"message": {
+				"type": "callbackResult",
+				"data": {
+					"callbackId": "cb-1",
+					"status": "success",
+					"data": {
+						"ok": true,
+						"texto": "a"
+					}
+				}
+			},
+			"reads": {
+				"callbackId": "cb-1",
+				"status": "success",
+				"data": {
+					"ok": true,
+					"texto": "a"
+				}
+			}
+		},
+		{
+			"name": "resposta do app fica com 20 chaves",
+			"appReply": {
+				"status": "success",
+				"data": {
+					"k01": 1,
+					"k02": 2,
+					"k03": 3,
+					"k04": 4,
+					"k05": 5,
+					"k06": 6,
+					"k07": 7,
+					"k08": 8,
+					"k09": 9,
+					"k10": 10,
+					"k11": 11,
+					"k12": 12,
+					"k13": 13,
+					"k14": 14,
+					"k15": 15,
+					"k16": 16,
+					"k17": 17,
+					"k18": 18,
+					"k19": 19,
+					"k20": 20,
+					"k21": 21
+				}
+			},
+			"message": {
+				"type": "callbackResult",
+				"data": {
+					"callbackId": "cb-1",
+					"status": "success",
+					"data": {
+						"k01": 1,
+						"k02": 2,
+						"k03": 3,
+						"k04": 4,
+						"k05": 5,
+						"k06": 6,
+						"k07": 7,
+						"k08": 8,
+						"k09": 9,
+						"k10": 10,
+						"k11": 11,
+						"k12": 12,
+						"k13": 13,
+						"k14": 14,
+						"k15": 15,
+						"k16": 16,
+						"k17": 17,
+						"k18": 18,
+						"k19": 19,
+						"k20": 20
+					}
+				}
+			},
+			"reads": {
+				"callbackId": "cb-1",
+				"status": "success",
+				"data": {
+					"k01": 1,
+					"k02": 2,
+					"k03": 3,
+					"k04": 4,
+					"k05": 5,
+					"k06": 6,
+					"k07": 7,
+					"k08": 8,
+					"k09": 9,
+					"k10": 10,
+					"k11": 11,
+					"k12": 12,
+					"k13": 13,
+					"k14": 14,
+					"k15": 15,
+					"k16": 16,
+					"k17": 17,
+					"k18": 18,
+					"k19": 19,
+					"k20": 20
+				}
+			},
+			"dataCount": 20
+		},
+		{
+			"name": "resposta do app sem nada aproveitável omite data",
+			"appReply": {
+				"status": "success",
+				"data": {
+					"objeto": {
+						"a": 1
+					}
+				}
+			},
+			"message": {
+				"type": "callbackResult",
+				"data": {
+					"callbackId": "cb-1",
+					"status": "success"
+				}
+			},
+			"reads": {
+				"callbackId": "cb-1",
+				"status": "success",
+				"data": {}
+			}
+		}
+	],
+	"exchanges": [
+		{
+			"name": "compra padrão",
+			"steps": [{ "web": "purchase", "closeOnSuccess": true }, { "store": "purchased" }],
+			"nativeSends": [{ "isPurchasing": true }],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "mantém aberto e depois fecha",
+			"steps": [
+				{ "web": "purchase", "closeOnSuccess": false },
+				{ "store": "purchased" },
+				{ "web": "close" }
+			],
+			"nativeSends": [{ "isPurchasing": true }, { "isPurchasing": false, "outcome": "purchased" }],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "mantém aberto e segue aberto",
+			"steps": [{ "web": "purchase", "closeOnSuccess": false }, { "store": "purchased" }],
+			"nativeSends": [{ "isPurchasing": true }, { "isPurchasing": false, "outcome": "purchased" }],
+			"closesAs": null
+		},
+		{
+			"name": "cancelada e fechada",
+			"steps": [
+				{ "web": "purchase", "closeOnSuccess": false },
+				{ "store": "cancelled" },
+				{ "web": "close" }
+			],
+			"nativeSends": [{ "isPurchasing": true }, { "isPurchasing": false, "outcome": "cancelled" }],
+			"closesAs": "declined"
+		},
+		{
+			"name": "falha segue aberto",
+			"steps": [{ "web": "purchase", "closeOnSuccess": true }, { "store": "failed" }],
+			"nativeSends": [{ "isPurchasing": true }, { "isPurchasing": false, "outcome": "failed" }],
+			"closesAs": null
+		},
+		{
+			"name": "pendente aprovada mantendo aberto",
+			"steps": [
+				{ "web": "purchase", "closeOnSuccess": false },
+				{ "store": "pending" },
+				{ "store": "approved" }
+			],
+			"nativeSends": [
+				{ "isPurchasing": true },
+				{ "isPurchasing": false, "outcome": "pending" },
+				{ "isPurchasing": false, "outcome": "purchased" }
+			],
+			"closesAs": null
+		},
+		{
+			"name": "pendente aprovada no padrão",
+			"steps": [
+				{ "web": "purchase", "closeOnSuccess": true },
+				{ "store": "pending" },
+				{ "store": "approved" }
+			],
+			"nativeSends": [{ "isPurchasing": true }, { "isPurchasing": false, "outcome": "pending" }],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "comprada e segunda compra cancelada",
+			"steps": [
+				{ "web": "purchase", "closeOnSuccess": false },
+				{ "store": "purchased" },
+				{ "web": "purchase", "closeOnSuccess": false },
+				{ "store": "cancelled" },
+				{ "web": "close" }
+			],
+			"nativeSends": [
+				{ "isPurchasing": true },
+				{ "isPurchasing": false, "outcome": "purchased" },
+				{ "isPurchasing": true },
+				{ "isPurchasing": false, "outcome": "cancelled" }
+			],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "aprovada depois do cancelado",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "cancelled"
+				}
+			],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "aprovada depois do erro, mantendo aberto",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "failed"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "failed"
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "purchased"
+				}
+			],
+			"closesAs": null
+		},
+		{
+			"name": "aprovada depois do cancelado, mantendo aberto, e fecha",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"store": "approved"
+				},
+				{
+					"web": "close"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "cancelled"
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "purchased"
+				}
+			],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "aprovada antes da resposta da loja",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "approved"
+				},
+				{
+					"store": "cancelled"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				}
+			],
+			"closesAs": "purchased"
+		},
+		{
+			"name": "aprovada antes da resposta, mantendo aberto",
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "approved"
+				},
+				{
+					"store": "cancelled"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "purchased"
+				}
+			],
+			"closesAs": null
+		},
+		{
+			"name": "oferta de abandono toma o lugar",
+			"offerCampaign": true,
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"offer": "shown"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false
+				}
+			],
+			"closesAs": "replaced"
+		},
+		{
+			"name": "oferta de falha que não abre libera o resultado",
+			"offerCampaign": true,
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": true
+				},
+				{
+					"store": "failed"
+				},
+				{
+					"offer": "nothing"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "failed"
+				}
+			],
+			"closesAs": null
+		},
+		{
+			"name": "oferta de abandono que não abre libera o cancelado, e a compra é aprovada depois",
+			"offerCampaign": true,
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"offer": "nothing"
+				},
+				{
+					"store": "approved"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "cancelled"
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "purchased"
+				}
+			],
+			"closesAs": null
+		},
+		{
+			"name": "pagamento chega com a oferta ainda decidindo",
+			"offerCampaign": true,
+			"steps": [
+				{
+					"web": "purchase",
+					"closeOnSuccess": false
+				},
+				{
+					"store": "cancelled"
+				},
+				{
+					"store": "approved"
+				},
+				{
+					"offer": "nothing"
+				}
+			],
+			"nativeSends": [
+				{
+					"isPurchasing": true
+				},
+				{
+					"isPurchasing": false
+				},
+				{
+					"isPurchasing": false,
+					"outcome": "purchased"
+				}
+			],
+			"closesAs": null
+		}
+	],
+	"pageViewTiming": [
+		{
+			"name": "antes de aparecer espera o viewed",
+			"steps": [
+				{
+					"web": "ready"
+				},
+				{
+					"web": "page-view",
+					"payload": {
+						"pageId": "p0",
+						"pageName": "Planos",
+						"index": 0
+					}
+				},
+				{
+					"web": "ready"
+				}
+			],
+			"tracked": [
+				{
+					"event": "viewed"
+				},
+				{
+					"event": "$paywall_page_view",
+					"pageId": "p0",
+					"pageName": "Planos",
+					"index": 0
+				}
+			]
+		},
+		{
+			"name": "paywall que nunca aparece descarta",
+			"steps": [
+				{
+					"web": "ready"
+				},
+				{
+					"web": "page-view",
+					"payload": {
+						"pageId": "p0",
+						"pageName": "Planos",
+						"index": 0
+					}
+				},
+				{
+					"web": "close"
+				}
+			],
+			"tracked": []
+		},
+		{
+			"name": "recarga antes de aparecer descarta o guardado",
+			"steps": [
+				{
+					"web": "ready"
+				},
+				{
+					"web": "page-view",
+					"payload": {
+						"pageId": "p0",
+						"pageName": "Planos",
+						"index": 0
+					}
+				},
+				{
+					"app": "reload"
+				},
+				{
+					"web": "ready"
+				},
+				{
+					"web": "page-view",
+					"payload": {
+						"pageId": "p1",
+						"pageName": "Planos",
+						"index": 1
+					}
+				},
+				{
+					"web": "ready"
+				}
+			],
+			"tracked": [
+				{
+					"event": "viewed"
+				},
+				{
+					"event": "$paywall_page_view",
+					"pageId": "p1",
+					"pageName": "Planos",
+					"index": 1
+				}
+			]
+		},
+		{
+			"name": "depois de aparecer sai na hora",
+			"steps": [
+				{
+					"web": "ready"
+				},
+				{
+					"web": "ready"
+				},
+				{
+					"web": "page-view",
+					"payload": {
+						"pageId": "p1",
+						"pageName": "Planos",
+						"index": 1
+					}
+				}
+			],
+			"tracked": [
+				{
+					"event": "viewed"
+				},
+				{
+					"event": "$paywall_page_view",
+					"pageId": "p1",
+					"pageName": "Planos",
+					"index": 1
+				}
+			]
+		}
+	]
+}

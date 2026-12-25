@@ -27,6 +27,13 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 - Paywalls v2: `register`, `getPresentationResult` (`PaywalloPresentationResult`),
   `preloadPlacements` e `dismissPaywall`.
+- Paywalls v2, funções do editor: compra que mantém o paywall aberto, resultado da compra e
+  capacidades do SDK para a página, `onCustomCallback` no `PlacementHandler` (resposta em até
+  10 s), respostas de formulário (`$paywall_form_response`) e link dentro do app.
+- Paywalls v2: pesquisas ao fechar ou depois de comprar (`$survey_response`), antes da oferta
+  de saída. `reset()` tira da tela a pesquisa aberta.
+- Prévia do editor por QR: o app repassa a URL a `handleDeepLink`. Ela não gera evento, não
+  chama a loja para comprar e não dispara `deepLink_open`.
 - `price_source: "store"` no evento `transaction` quando o valor e a moeda vêm da própria
   transação do StoreKit.
 
@@ -43,8 +50,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - `clearOfflineQueue()` não apaga mais eventos de venda (`deleteUserData()` apaga), e o
   reenvio usa a `appKey` atual.
 - Paywalls v2: paywall sem produto da Apple abre; oferta de saída só depois de um paywall
-  que apareceu e não terminou em compra ou restauração, sem atrasar o fechamento; nada é
-  gravado no usuário novo após `reset()`.
+  que apareceu e não terminou em compra ou restauração, sem atrasar o fechamento; após
+  `reset()` nada é gravado no usuário novo, e ele não recebe a oferta do anterior.
 - Paywalls v2: a loja que não responde não prende o usuário (busca do produto com prazo de
   10 s; o fechamento espera a compra ou restauração por até 15 s).
 - Uma resposta "sem assinatura" do servidor não é guardada em cache por 10 minutos após uma
@@ -59,10 +66,22 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   âncora a compra pode ficar pendente para sempre no iOS 27.
 - Renovação não é mais atribuída à compra em aberto, e cada compra responde a uma única
   transação.
+- Tocar em comprar já tendo o produto: a renovação atual ou a compra antiga que a loja devolve
+  não é venda nova do paywall. A renovação é registrada como `renewed`, o paywall fecha como
+  restauração (`restored`), sem pesquisa nem oferta de saída, e o acesso é liberado.
+  `purchase()` continua com `success: true`. Compra antiga que nunca foi registrada continua
+  virando venda.
+- Transação com o `appAccountToken` de alguém que não comprou neste aparelho (outro aparelho da
+  mesma conta Apple, ou token definido por outro SDK) continua registrada uma vez, agora com
+  `other_account: true` no evento `transaction`. Ela não é finalizada nem responde à compra em
+  aberto. Venda e renovação de quem comprou neste aparelho vão para essa pessoa.
+- Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha.
+- A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
+  finalizada.
+- Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.
 - Compra que a loja devolve como cancelada ou com erro e cobra em seguida (até 1 h) é
   registrada como do comprador, e o paywall aberto fecha como comprado.
-- Tentativa sem resposta da loja vale 24 h (compra pendente segue com 30 dias), e uma
-  transação com outro `appAccountToken` não é atribuída a ela.
+- Tentativa sem resposta da loja vale 24 h (compra pendente segue com 30 dias).
 - O status "ativo" guardado sobrevive à reabertura do app, inclusive sem rede; um
   "sem assinatura" de uma abertura anterior não é usado como resposta. `deleteUserData()`
   descarta o status guardado.
@@ -70,6 +89,12 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   é enviado.
 - iPad com várias cenas: a folha de compra é ancorada na cena do paywall.
 - Menos consultas de status na abertura, e sem corrida na troca de usuário.
+
+## [2.11.1] - 2026-12-22
+
+### Alterado
+
+- Só o número da versão (`sdkVersion`, enviado ao servidor); o comportamento é o mesmo da 2.11.0.
 
 ## [2.11.0] - 2026-12-21
 

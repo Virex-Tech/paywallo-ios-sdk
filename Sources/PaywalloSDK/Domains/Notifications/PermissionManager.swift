@@ -200,7 +200,7 @@ public final class PermissionManager {
     // MARK: - Private
 
 #if canImport(UserNotifications)
-    private static func map(_ status: UNAuthorizationStatus) -> PushPermissionStatus {
+    static func map(_ status: UNAuthorizationStatus) -> PushPermissionStatus {
         switch status {
         case .authorized: return .granted
         case .denied: return .denied

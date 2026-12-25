@@ -11,11 +11,14 @@ protocol VerifiedTransaction: Sendable {
     var originalID: UInt64 { get }
     var productID: String { get }
     var purchaseDate: Date { get }
+    /// When the store signed this copy: long after `purchaseDate` it is not a new purchase.
+    var signedDate: Date { get }
+    var isConsumable: Bool { get }
     var appAccountToken: UUID? { get }
     var price: Decimal? { get }
     var ownershipType: StoreKit.Transaction.OwnershipType { get }
-    /// The store says this was bought, not renewed.
-    var isPurchaseReason: Bool { get }
+    /// Renewed (`true`) or bought (`false`); `nil` when the store does not say.
+    var isRenewalReason: Bool? { get }
     var appliedOfferType: StoreKit.Transaction.OfferType? { get }
     /// `rawValue` of the applied offer's `Transaction.Offer.PaymentMode` (iOS 17.2+).
     var offerPaymentMode: String? { get }
@@ -24,12 +27,29 @@ protocol VerifiedTransaction: Sendable {
 }
 
 @available(iOS 15.0, macOS 12.0, *)
+extension VerifiedTransaction {
+    /// Surely a first purchase or a resubscription. For what arrives with nobody waiting.
+    var isPurchase: Bool { originalID == id || isRenewalReason == false }
+    /// Surely a renewal. For what the sheet returns, which in doubt is a sale.
+    var isRenewal: Bool { originalID != id && isRenewalReason == true }
+}
+
+@available(iOS 15.0, macOS 12.0, *)
 extension StoreKit.Transaction: VerifiedTransaction {
-    var isPurchaseReason: Bool {
-        if #available(iOS 17.0, macOS 14.0, *) { return reason == .purchase }
+    var isConsumable: Bool { productType == .consumable }
+
+    var isRenewalReason: Bool? {
+        if #available(iOS 17.0, macOS 14.0, *) {
+            if reason == .renewal { return true }
+            return reason == .purchase ? false : nil
+        }
         // Before iOS 17 only the signed payload carries the reason.
         let payload = (try? JSONSerialization.jsonObject(with: jsonRepresentation)) as? [String: Any]
-        return payload?["transactionReason"] as? String == "PURCHASE"
+        switch payload?["transactionReason"] as? String {
+        case "RENEWAL": return true
+        case "PURCHASE": return false
+        default: return nil
+        }
     }
 
     var appliedOfferType: StoreKit.Transaction.OfferType? {

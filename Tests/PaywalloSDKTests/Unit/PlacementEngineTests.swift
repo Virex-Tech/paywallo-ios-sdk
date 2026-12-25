@@ -376,29 +376,130 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
     }
 
-    func testExitOfferAfterAResetWritesNothingToTheNewUser() async {
+    func testNoExitOfferNorWriteAfterAReset() async {
         serve(exitOfferConfig())
         var engine: PlacementEngine!
         var updated = 0
         engine = makeEngine(configure: { $0.updateProperties = { _ in updated += 1 } })
         presenter.act = { request, events in
             events.onVisible()
-            if request.paywallId == "pw1" {
-                await engine.clear()
-            } else {
-                events.onUserAttributes(["plan": .string("x")])
-            }
+            await engine.clear()
+            events.onUserAttributes(["plan": .string("x")])
             return .declined
         }
 
         await register(engine)
         await pause(100)
 
-        XCTAssertEqual(presenter.presented.map(\.paywallId), ["pw1", "pw2"])
+        XCTAssertEqual(presenter.presented.map(\.paywallId), ["pw1"])
         XCTAssertNil(engine.runtime?.store.state.occurrences["paywall_decline"])
         XCTAssertTrue(engine.runtime?.store.state.assignments.isEmpty ?? false)
         XCTAssertTrue(engine.runtime?.store.state.hits.isEmpty ?? false)
         XCTAssertEqual(updated, 0)
+    }
+
+    /// `exitOfferConfig` with the offer on the automatic placement of a cancelled purchase.
+    private func serveAbandonOffer(delay: Double = 0) {
+        serve(exitOfferConfig().replacingOccurrences(of: #""offer""#, with: #""transaction_abandon""#))
+        if delay > 0 { slow("22222222", seconds: delay) }
+    }
+
+    func testNoAbandonOfferWhenTheUserChangesWhileItLoads() async {
+        serveAbandonOffer(delay: 0.2)
+        var user = "user-1"
+        presenter.act = { [weak self] _, events in
+            events.onVisible()
+            events.onPurchaseProblem("transaction_abandon", "pro.month")
+            await self?.pause(50)
+            user = "user-2"
+            await self?.pause(500)
+            return .purchased
+        }
+
+        await register(makeEngine(configure: { $0.distinctId = { user } }))
+
+        XCTAssertEqual(presenter.dismissals, 0)
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    func testThePageKnowsWhetherTheAbandonOfferTookOver() async {
+        serveAbandonOffer()
+        var swap: Task<Bool, Never>?
+        presenter.act = { [presenter] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            XCTAssertNil(events.pendingSwap())
+            events.onPurchaseProblem("transaction_abandon", "pro.month")
+            swap = events.pendingSwap()
+            return await presenter!.waitForDismiss()
+        }
+
+        await register(makeEngine())
+
+        let swapped = await swap?.value
+        XCTAssertEqual(swapped, true)
+        XCTAssertEqual(presenter.presented.count, 2)
+    }
+
+    func testAPurchaseThatStaysOpenDecidesTheResultAndDropsTheAbandonOffer() async {
+        serveAbandonOffer(delay: 0.2)
+        let completed = DeadlineBox<Int>()
+        presenter.act = { [weak self] _, events in
+            events.onVisible()
+            events.onPurchaseProblem("transaction_abandon", "pro.month")
+            events.onPurchased()
+            await self?.pause(500)
+            return .programmatic
+        }
+        let engine = makeEngine(configure: { dependencies in
+            dependencies.purchaseCompleted = { completed.value = (completed.value ?? 0) + 1 }
+        })
+
+        await register(engine)
+        await pause(50)
+
+        XCTAssertEqual(presenter.dismissals, 0)
+        XCTAssertEqual(presenter.presented.count, 1)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+        XCTAssertEqual(completed.value, 2, "at the purchase and at the close")
+    }
+
+    func testAPlacementOfTheAppStillOpensOverAPaidPaywall() async {
+        serve(exitOfferConfig())
+        presenter.act = { [presenter] request, events in
+            events.onVisible()
+            guard request.paywallId == "pw1" else { return .declined }
+            events.onPurchased()
+            events.onCustomPlacement("offer", [:])
+            return await presenter!.waitForDismiss()
+        }
+
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.count, 2)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+    }
+
+    func testASurveyIsShownOncePerUserAndPaywall() async throws {
+        let surveys = #""surveys":[{"id":"s","showOn":"close","title":"t","options":[{"id":"o","title":"o"}],"percentage":100}],"#
+        serve(config().replacingOccurrences(of: #""productSlots""#, with: surveys + #""productSlots""#))
+        var claims: [Bool] = []
+        var user = "user-1"
+        presenter.act = { request, events in
+            events.onVisible()
+            claims.append(request.surveys.first.map { events.claimSurvey($0) } ?? false)
+            return .programmatic
+        }
+        let engine = makeEngine(configure: { $0.distinctId = { user } })
+        await register(engine)
+        await register(engine)
+        user = "user-2"
+        await register(engine)
+        XCTAssertEqual(claims, [true, false, true])
+
+        // The state saved before surveys existed still loads.
+        let old = #"{"installedAt":5,"views":2,"occurrences":{},"hits":{},"assignments":{}}"#
+        XCTAssertEqual(try JSONDecoder().decode(PlacementState.self, from: Data(old.utf8)).views, 2)
     }
 
     // MARK: - dismissPaywall()

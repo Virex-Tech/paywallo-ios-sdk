@@ -2,6 +2,7 @@
 import UIKit
 import WebKit
 import StoreKit
+import SafariServices
 
 /// Puts the v2 paywalls on screen, one at a time.
 @MainActor
@@ -19,6 +20,7 @@ final class PlacementPresenter: PlacementPresenting {
     var isAvailable: Bool { Self.topViewController() != nil }
     var isPresenting: Bool { current != nil }
     var isBusy: Bool { current?.session?.isBusy ?? false }
+    var isPreviewing: Bool { current?.session?.isPreview ?? false }
 
     func present(_ request: PresentRequest, events: PresentEvents) async -> CloseOutcome {
         guard current == nil, let top = Self.topViewController(), let url = url(for: request.paywallId) else {
@@ -26,7 +28,7 @@ final class PlacementPresenter: PlacementPresenting {
         }
         let controller = PlacementViewController(url: url, settings: request.settings)
         var dependencies = self.dependencies
-        dependencies.openURL = { Self.open($0) }
+        dependencies.openURL = { Self.open($0, inApp: $1) }
         dependencies.haptic = { Self.haptic($0) }
         dependencies.requestReview = { Self.requestReview() }
         // Counted only once the paywall is really on screen.
@@ -34,6 +36,7 @@ final class PlacementPresenter: PlacementPresenting {
         var events = events
         let onVisible = events.onVisible
         events.onVisible = {
+            if request.isPreview { return onVisible() }
             heartbeat.startHeartbeat(
                 paywallId: request.paywallId,
                 placement: request.tracking.placement,
@@ -41,6 +44,12 @@ final class PlacementPresenter: PlacementPresenting {
                 campaignId: request.tracking.campaignId
             )
             onVisible()
+        }
+        // The `closed` event goes out here: an app killed during the survey must not send another.
+        let onFinish = events.onFinish
+        events.onFinish = { mayHavePaid in
+            heartbeat.stopHeartbeat()
+            onFinish(mayHavePaid)
         }
         let session = PaywallPresentationSession(
             request: request, events: events, surface: controller, dependencies: dependencies
@@ -68,6 +77,27 @@ final class PlacementPresenter: PlacementPresenting {
         current?.session?.finish(.programmatic)
     }
 
+    func closePreview() async {
+        guard let preview = current, preview.session?.isPreview == true else { return }
+        preview.session?.finish(.programmatic)
+        for _ in 0..<100 where current === preview {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+    }
+
+    func dropSurvey() {
+        current?.session?.dropSurvey()
+    }
+
+    /// Notice with no paywall of ours on screen. `false` while there is no window to show it on.
+    static func alert(_ message: String) -> Bool {
+        guard let top = topViewController(), top.viewIfLoaded?.window != nil else { return false }
+        let alert = UIAlertController(title: nil, message: message, preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: "OK", style: .default))
+        top.present(alert, animated: true)
+        return true
+    }
+
     private func url(for paywallId: String) -> URL? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-"))
         guard let base = webURL(), let id = paywallId.addingPercentEncoding(withAllowedCharacters: allowed) else {
@@ -87,10 +117,15 @@ final class PlacementPresenter: PlacementPresenting {
         return top
     }
 
-    private static func open(_ value: String) {
+    private static func open(_ value: String, inApp: Bool) {
         let types = Bundle.main.infoDictionary?["CFBundleURLTypes"] as? [[String: Any]] ?? []
         let schemes = types.flatMap { $0["CFBundleURLSchemes"] as? [String] ?? [] }.map { $0.lowercased() }
         guard let url = URL(string: value), PaywallURLPolicy.canOpen(url, appSchemes: Set(schemes)) else { return }
+        // SFSafariViewController throws an exception for anything but http(s).
+        if inApp, url.scheme?.lowercased() == "https", let top = topViewController() {
+            top.present(SFSafariViewController(url: url), animated: true)
+            return
+        }
         UIApplication.shared.open(url, options: [:], completionHandler: nil)
     }
 
@@ -144,6 +179,7 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
     private var isRevealed = false
     private var isShown = false
     private var isLeaving = false
+    private var surveyView: PaywallSurveyView?
     private var appearWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(url: URL, settings: JSONValue) {
@@ -198,6 +234,7 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
         view.addSubview(sheet)
 
         paywall.delegate = self
+        paywall.onLink = { [weak self] in self?.session?.openLink($0) }
         paywall.webView.isOpaque = false
         paywall.webView.backgroundColor = sheetColor
         paywall.webView.scrollView.backgroundColor = sheetColor
@@ -290,9 +327,9 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
         case .changed:
             sheet.transform = CGAffineTransform(translationX: 0, y: offset)
         case .ended, .cancelled:
-            if offset > Self.dragToClose {
-                session?.finish(.declined)
-            } else {
+            if offset > Self.dragToClose { session?.finish(.declined) }
+            // Still here (short drag, purchase running or survey open): back in place.
+            if session?.left != true {
                 UIView.animate(withDuration: 0.2) { self.sheet.transform = .identity }
             }
         default:
@@ -322,8 +359,25 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
         present(alert, animated: true)
     }
 
+    func showSurvey(_ survey: Survey, labels: SurveyLabels) {
+        view.endEditing(true)
+        let overlay = PaywallSurveyView(
+            survey: survey,
+            labels: labels,
+            onAnswer: { [weak self] in self?.session?.answerSurvey($0, customText: $1) },
+            onClose: { [weak self] in self?.session?.dismissSurvey() }
+        )
+        overlay.frame = view.bounds
+        overlay.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(overlay)
+        surveyView = overlay
+        UIAccessibility.post(notification: .screenChanged, argument: overlay)
+    }
+
     func dismiss() async {
         isLeaving = true
+        surveyView?.removeFromSuperview()
+        surveyView = nil
         // UIKit ignores a dismiss issued before the presentation finished.
         if !isShown, presentingViewController != nil {
             await withCheckedContinuation { appearWaiters.append($0) }

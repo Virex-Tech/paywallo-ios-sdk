@@ -7,6 +7,21 @@ final class ConstantsTests: XCTestCase {
         XCTAssertFalse(PaywalloConstants.sdkVersion.isEmpty)
     }
 
+    func testSdkVersionMatchesNewestChangelogEntry() throws {
+        let changelog = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent() // Unit
+            .deletingLastPathComponent() // PaywalloSDKTests
+            .deletingLastPathComponent() // Tests
+            .deletingLastPathComponent() // raiz do pacote
+            .appendingPathComponent("CHANGELOG.md")
+        let text = try String(contentsOf: changelog, encoding: .utf8)
+        let heading = try XCTUnwrap(text.components(separatedBy: .newlines).first {
+            $0.hasPrefix("## [") && !$0.hasPrefix("## [Não lançado]")
+        })
+        let newest = heading.dropFirst("## [".count).prefix { $0 != "]" }
+        XCTAssertEqual(PaywalloConstants.sdkVersion, String(newest))
+    }
+
     func testSdkPlatform() {
         XCTAssertEqual(PaywalloConstants.sdkPlatform, "ios")
     }

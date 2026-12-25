@@ -183,7 +183,8 @@ public final class MetaBridge {
     /// query string and, as a fallback, from the nested `target_url`.
     /// Returns nil when no signal is found. Pure — safe to unit-test without FBSDK.
     public static func parseDeferredAppLink(_ urlString: String?) -> MetaDeferredLinkParams? {
-        guard let urlString = urlString, !urlString.trimmingCharacters(in: .whitespaces).isEmpty else {
+        guard let urlString = urlString, !urlString.trimmingCharacters(in: .whitespaces).isEmpty,
+              !PreviewLink.matches(urlString) else {
             return nil
         }
 

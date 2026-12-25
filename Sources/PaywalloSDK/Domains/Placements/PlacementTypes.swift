@@ -25,6 +25,28 @@ public enum PlacementErrorCode {
     public static let loadFailed = "load_failed"
 }
 
+/// `custom-callback` of the paywall: a question to the app (validate a coupon, for example).
+public struct PlacementCallbackRequest {
+    public let name: String
+    /// Text, numbers and booleans only.
+    public let variables: [String: Any]
+}
+
+public struct PlacementCallbackReply {
+    public enum Status: String, Sendable {
+        case success, failure
+    }
+
+    public let status: Status
+    /// Up to 20 keys; anything but text (500 at most), numbers and booleans is dropped.
+    public let data: [String: Any]
+
+    public init(_ status: Status, data: [String: Any] = [:]) {
+        self.status = status
+        self.data = data
+    }
+}
+
 /// Callbacks of `register`, all delivered on the main thread.
 public struct PlacementHandler {
     public var onPresent: (() -> Void)?
@@ -32,19 +54,23 @@ public struct PlacementHandler {
     public var onSkip: ((PlacementSkipReason) -> Void)?
     public var onError: ((PlacementError) -> Void)?
     public var onCustomAction: ((String) -> Void)?
+    /// The paywall waits up to 10 s for the answer.
+    public var onCustomCallback: (@MainActor (PlacementCallbackRequest) async -> PlacementCallbackReply)?
 
     public init(
         onPresent: (() -> Void)? = nil,
         onDismiss: ((PlacementDismissResult) -> Void)? = nil,
         onSkip: ((PlacementSkipReason) -> Void)? = nil,
         onError: ((PlacementError) -> Void)? = nil,
-        onCustomAction: ((String) -> Void)? = nil
+        onCustomAction: ((String) -> Void)? = nil,
+        onCustomCallback: (@MainActor (PlacementCallbackRequest) async -> PlacementCallbackReply)? = nil
     ) {
         self.onPresent = onPresent
         self.onDismiss = onDismiss
         self.onSkip = onSkip
         self.onError = onError
         self.onCustomAction = onCustomAction
+        self.onCustomCallback = onCustomCallback
     }
 }
 
@@ -63,12 +89,16 @@ enum PlacementName {
         "paywall_decline", "transaction_abandon", "transaction_fail",
     ]
 
-    /// `^[a-z][a-z0-9_]{0,63}$`, not an ingest family, not automatic.
-    static func isValid(_ name: String) -> Bool {
+    /// `^[a-z][a-z0-9_]{0,63}$`
+    static func isIdentifier(_ name: String) -> Bool {
         let bytes = Array(name.utf8)
-        guard (1...64).contains(bytes.count), (97...122).contains(bytes[0]),
-              bytes.allSatisfy({ (97...122).contains($0) || (48...57).contains($0) || $0 == 95 })
-        else { return false }
+        return (1...64).contains(bytes.count) && (97...122).contains(bytes[0])
+            && bytes.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }
+    }
+
+    /// An identifier that is not an ingest family and not automatic.
+    static func isValid(_ name: String) -> Bool {
+        guard isIdentifier(name) else { return false }
         return EventFamilies.detectFamily(name) == .custom && name != "custom" && !automatic.contains(name)
     }
 }

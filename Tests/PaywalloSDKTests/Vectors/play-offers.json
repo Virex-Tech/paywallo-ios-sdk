@@ -1,0 +1,2108 @@
+{
+	"description": "Google Play (CONTRATO §5 e §6). Micros = inteiros de 64 bits. selection: índice da oferta escolhida (choice null = compra sem escolha; expected null = nenhuma). offers: ProductDetails → offer (o que o paywall recebe da loja, sem o campo textual price; null = nenhuma ou choice null), purchaseRefused e purchase (oferta gravada ao abrir a folha). paywalls: produtos da config + ofertas + cache da loja → products da ponte, hasIntroductoryOffer e resolved (false = load_failed); Android. priceSource: compra (pricePaid/chargedCurrency = oferta lançada) + detalhes da venda + catálogo → campos de preço do evento transaction.",
+	"selection": [
+		{
+			"name": "sem escolha: a primeira",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": null,
+			"expected": 0
+		},
+		{
+			"name": "sem escolha e sem ofertas",
+			"offers": [],
+			"choice": null,
+			"expected": null
+		},
+		{
+			"name": "com escolha e sem ofertas",
+			"offers": [],
+			"choice": {
+				"basePlanId": null,
+				"allowIntro": true
+			},
+			"expected": null
+		},
+		{
+			"name": "base plan com intro: prefere a oferta com fase grátis",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": 2
+		},
+		{
+			"name": "sem intro: o base plan puro",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": false
+			},
+			"expected": 1
+		},
+		{
+			"name": "outro base plan",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "annual",
+				"allowIntro": true
+			},
+			"expected": 4
+		},
+		{
+			"name": "outro base plan sem intro",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "annual",
+				"allowIntro": false
+			},
+			"expected": 3
+		},
+		{
+			"name": "base plan inexistente",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "weekly",
+				"allowIntro": true
+			},
+			"expected": null
+		},
+		{
+			"name": "base plan inexistente sem intro",
+			"offers": [
+				{
+					"basePlanId": "monthly",
+					"offerId": "intro",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "monthly",
+					"offerId": "trial",
+					"hasFreePhase": true
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "annual",
+					"offerId": "trial-a",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "weekly",
+				"allowIntro": false
+			},
+			"expected": null
+		},
+		{
+			"name": "sem base plan na escolha: oferta grátis de qualquer plano",
+			"offers": [
+				{
+					"basePlanId": "m",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "a",
+					"offerId": "t",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": null,
+				"allowIntro": true
+			},
+			"expected": 1
+		},
+		{
+			"name": "sem base plan e sem intro: primeiro base plan puro",
+			"offers": [
+				{
+					"basePlanId": "m",
+					"offerId": "i",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "a",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "m",
+					"offerId": null,
+					"hasFreePhase": false
+				}
+			],
+			"choice": {
+				"basePlanId": null,
+				"allowIntro": false
+			},
+			"expected": 1
+		},
+		{
+			"name": "sem oferta grátis: a primeira com offerId",
+			"offers": [
+				{
+					"basePlanId": "m",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "m",
+					"offerId": "i1",
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "m",
+					"offerId": "i2",
+					"hasFreePhase": false
+				}
+			],
+			"choice": {
+				"basePlanId": "m",
+				"allowIntro": true
+			},
+			"expected": 1
+		},
+		{
+			"name": "só o base plan puro",
+			"offers": [
+				{
+					"basePlanId": "m",
+					"offerId": null,
+					"hasFreePhase": false
+				}
+			],
+			"choice": {
+				"basePlanId": "m",
+				"allowIntro": true
+			},
+			"expected": 0
+		},
+		{
+			"name": "sem intro e só há ofertas promocionais",
+			"offers": [
+				{
+					"basePlanId": "m",
+					"offerId": "t",
+					"hasFreePhase": true
+				}
+			],
+			"choice": {
+				"basePlanId": "m",
+				"allowIntro": false
+			},
+			"expected": null
+		},
+		{
+			"name": "base plan com id fora do ASCII",
+			"offers": [
+				{
+					"basePlanId": "mensal",
+					"offerId": null,
+					"hasFreePhase": false
+				},
+				{
+					"basePlanId": "anuál",
+					"offerId": null,
+					"hasFreePhase": false
+				}
+			],
+			"choice": {
+				"basePlanId": "anuál",
+				"allowIntro": true
+			},
+			"expected": 1
+		}
+	],
+	"offers": [
+		{
+			"name": "base plan sem oferta",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": false,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "monthly"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 29.9,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "teste grátis",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": "trial",
+						"offerToken": "token-monthly-trial",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": true,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1W"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": "trial",
+					"pricePaid": 0,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": "trial"
+				}
+			}
+		},
+		{
+			"name": "mesmo produto sem intro: preço cheio",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": "trial",
+						"offerToken": "token-monthly-trial",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": false
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": false,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "monthly"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 29.9,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "sem escolha (app antigo): compra a primeira oferta",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": "trial",
+						"offerToken": "token-monthly-trial",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": null,
+			"expected": {
+				"offer": null,
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 29.9,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "introdutória paga",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": "intro",
+						"offerToken": "token-monthly-intro",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 9900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 9,90",
+								"billingPeriod": "P1M"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": true,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "monthly",
+					"introductoryPrice": "R$ 9,90",
+					"introductoryPriceValue": 9.9
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": "intro",
+					"pricePaid": 9.9,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": "intro"
+				}
+			}
+		},
+		{
+			"name": "três fases: mostra o teste, preço da última fase",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": "combo",
+						"offerToken": "token-monthly-combo",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 9900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 9,90",
+								"billingPeriod": "P1M"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": true,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1W"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": "trial",
+					"pricePaid": 0,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": "combo"
+				}
+			}
+		},
+		{
+			"name": "base plan que não veio: sem oferta e compra recusada",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "annual",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": null,
+				"purchaseRefused": true,
+				"purchase": null
+			}
+		},
+		{
+			"name": "sem intro e sem base plan puro: nunca cobra outra",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": "trial",
+						"offerToken": "token-monthly-trial",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": false
+			},
+			"expected": {
+				"offer": null,
+				"purchaseRefused": true,
+				"purchase": null
+			}
+		},
+		{
+			"name": "sem base plan na config",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "monthly",
+						"offerId": "trial",
+						"offerToken": "token-monthly-trial",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 0,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "Grátis",
+								"billingPeriod": "P1W"
+							},
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					},
+					{
+						"basePlanId": "monthly",
+						"offerId": null,
+						"offerToken": "token-monthly-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 29900000,
+								"priceCurrencyCode": "BRL",
+								"formattedPrice": "R$ 29,90",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": null,
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"eligibleForIntro": true,
+					"subscriptionPeriod": "P1M",
+					"freeTrialPeriod": "P1W"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": "trial",
+					"pricePaid": 0,
+					"currency": "BRL",
+					"basePlanId": "monthly",
+					"offerId": "trial"
+				}
+			}
+		},
+		{
+			"name": "micros acima de 2^32",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "anual",
+						"offerId": null,
+						"offerToken": "token-anual-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 2490000000000,
+								"priceCurrencyCode": "VND",
+								"formattedPrice": "2.490.000 ₫",
+								"billingPeriod": "P1Y"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "anual",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 2490000,
+					"currency": "VND",
+					"localizedPrice": "2.490.000 ₫",
+					"type": "subscription",
+					"eligibleForIntro": false,
+					"subscriptionPeriod": "P1Y",
+					"basePlanId": "anual"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 2490000,
+					"currency": "VND",
+					"basePlanId": "anual",
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "micros logo acima de 2^31",
+			"details": {
+				"productId": "google.pro",
+				"title": "Pro (App)",
+				"description": "Assinatura — acesso total",
+				"subscriptionOfferDetails": [
+					{
+						"basePlanId": "m",
+						"offerId": null,
+						"offerToken": "token-m-None",
+						"pricingPhases": [
+							{
+								"priceAmountMicros": 2147483648,
+								"priceCurrencyCode": "JPY",
+								"formattedPrice": "¥2,147",
+								"billingPeriod": "P1M"
+							}
+						]
+					}
+				],
+				"oneTimePurchaseOfferDetails": null
+			},
+			"choice": {
+				"basePlanId": "m",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.pro",
+					"title": "Pro (App)",
+					"description": "Assinatura — acesso total",
+					"priceValue": 2147.483648,
+					"currency": "JPY",
+					"localizedPrice": "¥2,147",
+					"type": "subscription",
+					"eligibleForIntro": false,
+					"subscriptionPeriod": "P1M",
+					"basePlanId": "m"
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 2147.483648,
+					"currency": "JPY",
+					"basePlanId": "m",
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "compra única",
+			"details": {
+				"productId": "google.lifetime",
+				"title": "Vitalício",
+				"description": "Compra única",
+				"subscriptionOfferDetails": null,
+				"oneTimePurchaseOfferDetails": {
+					"priceAmountMicros": 199900000,
+					"priceCurrencyCode": "BRL",
+					"formattedPrice": "R$ 199,90"
+				}
+			},
+			"choice": {
+				"basePlanId": null,
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.lifetime",
+					"title": "Vitalício",
+					"description": "Compra única",
+					"priceValue": 199.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 199,90",
+					"type": "non_consumable",
+					"eligibleForIntro": false
+				},
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 199.9,
+					"currency": "BRL",
+					"basePlanId": null,
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "compra única sem escolha",
+			"details": {
+				"productId": "google.lifetime",
+				"title": "Vitalício",
+				"description": "Compra única",
+				"subscriptionOfferDetails": null,
+				"oneTimePurchaseOfferDetails": {
+					"priceAmountMicros": 199900000,
+					"priceCurrencyCode": "BRL",
+					"formattedPrice": "R$ 199,90"
+				}
+			},
+			"choice": null,
+			"expected": {
+				"offer": null,
+				"purchaseRefused": false,
+				"purchase": {
+					"offerType": null,
+					"pricePaid": 199.9,
+					"currency": "BRL",
+					"basePlanId": null,
+					"offerId": null
+				}
+			}
+		},
+		{
+			"name": "compra única com base plan na config: compra recusada",
+			"details": {
+				"productId": "google.lifetime",
+				"title": "Vitalício",
+				"description": "Compra única",
+				"subscriptionOfferDetails": null,
+				"oneTimePurchaseOfferDetails": {
+					"priceAmountMicros": 199900000,
+					"priceCurrencyCode": "BRL",
+					"formattedPrice": "R$ 199,90"
+				}
+			},
+			"choice": {
+				"basePlanId": "monthly",
+				"allowIntro": true
+			},
+			"expected": {
+				"offer": {
+					"productId": "google.lifetime",
+					"title": "Vitalício",
+					"description": "Compra única",
+					"priceValue": 199.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 199,90",
+					"type": "non_consumable",
+					"eligibleForIntro": false,
+					"basePlanId": "monthly"
+				},
+				"purchaseRefused": true,
+				"purchase": null
+			}
+		}
+	],
+	"paywalls": [
+		{
+			"name": "automatic: elegível vê o teste",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1W"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"freeTrialPeriod": "P1W",
+						"trialDays": 7,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "automatic: não elegível não vê oferta nem a do cache",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": false,
+					"basePlanId": "monthly"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": true
+			}
+		},
+		{
+			"name": "never: esconde mesmo que venha elegível",
+			"introOffer": "never",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1W"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": true
+			}
+		},
+		{
+			"name": "always sem oferta informada no Android: nenhum campo vem do cache",
+			"introOffer": "always",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": false,
+					"basePlanId": "monthly"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "automatic: introdutória paga",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"introductoryPrice": "R$ 9,90",
+					"introductoryPriceValue": 9.9
+				}
+			],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"introductoryPrice": "R$ 9,90",
+						"introductoryPriceValue": 9.9,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "trialDays de P3D",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P3D"
+				}
+			],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"freeTrialPeriod": "P3D",
+						"trialDays": 3,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "trialDays de P2W3D",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P2W3D"
+				}
+			],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"freeTrialPeriod": "P2W3D",
+						"trialDays": 17,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "trialDays de P1M",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1M"
+				}
+			],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"freeTrialPeriod": "P1M",
+						"trialDays": 30,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "trialDays de P1Y",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "monthly",
+					"freeTrialPeriod": "P1Y"
+				}
+			],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"freeTrialPeriod": "P1Y",
+						"trialDays": 365,
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": true,
+				"resolved": true
+			}
+		},
+		{
+			"name": "base plan que não veio: vazio, nunca o cache de outro plano",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": false
+			}
+		},
+		{
+			"name": "oferta de outro base plan não serve",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": true,
+					"basePlanId": "annual",
+					"freeTrialPeriod": "P1W"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": false
+			}
+		},
+		{
+			"name": "sem base plan e sem oferta: cache, sem campos de oferta em automatic",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Cache",
+						"description": "d",
+						"priceValue": 99,
+						"currency": "BRL",
+						"localizedPrice": "R$ 99,00",
+						"type": "subscription",
+						"subscriptionPeriod": "P1Y",
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": true
+			}
+		},
+		{
+			"name": "produto sem id no Google abre assim mesmo",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": null,
+					"googleBasePlanId": null,
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [],
+			"cachedProducts": [],
+			"expected": {
+				"products": [
+					{
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": null
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": true
+			}
+		},
+		{
+			"name": "um base plan falta e o outro veio: abre",
+			"introOffer": "automatic",
+			"products": [
+				{
+					"id": "d0000000-0000-4000-8000-000000000001",
+					"name": "Pro anual",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "monthly",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				},
+				{
+					"id": "d0000000-0000-4000-8000-000000000002",
+					"name": "Anual — 50% 🎉",
+					"type": "subscription",
+					"appleProductId": "apple.pro",
+					"googleProductId": "google.pro",
+					"googleBasePlanId": "annual",
+					"billingPeriod": "P1M",
+					"trialDays": 7,
+					"entitlements": ["pro"]
+				}
+			],
+			"offers": [
+				{
+					"productId": "google.pro",
+					"title": "Pro",
+					"description": "d",
+					"priceValue": 29.9,
+					"currency": "BRL",
+					"localizedPrice": "R$ 29,90",
+					"type": "subscription",
+					"subscriptionPeriod": "P1M",
+					"eligibleForIntro": false,
+					"basePlanId": "monthly"
+				}
+			],
+			"cachedProducts": [
+				{
+					"productId": "google.pro",
+					"title": "Cache",
+					"description": "d",
+					"priceValue": 99,
+					"currency": "BRL",
+					"localizedPrice": "R$ 99,00",
+					"type": "subscription",
+					"subscriptionPeriod": "P1Y",
+					"freeTrialPeriod": "P3D",
+					"pricePerMonth": "8.25"
+				}
+			],
+			"expected": {
+				"products": [
+					{
+						"title": "Pro",
+						"description": "d",
+						"priceValue": 29.9,
+						"currency": "BRL",
+						"localizedPrice": "R$ 29,90",
+						"type": "subscription",
+						"subscriptionPeriod": "P1M",
+						"basePlanId": "monthly",
+						"id": "d0000000-0000-4000-8000-000000000001",
+						"productId": "d0000000-0000-4000-8000-000000000001",
+						"name": "Pro anual",
+						"storeProductId": "google.pro"
+					},
+					{
+						"id": "d0000000-0000-4000-8000-000000000002",
+						"productId": "d0000000-0000-4000-8000-000000000002",
+						"name": "Anual — 50% 🎉",
+						"storeProductId": "google.pro"
+					}
+				],
+				"hasIntroductoryOffer": false,
+				"resolved": true
+			}
+		}
+	],
+	"priceSource": [
+		{
+			"name": "preço cheio cobrado pela oferta lançada",
+			"purchase": {
+				"offerType": null,
+				"pricePaid": 29.9,
+				"chargedCurrency": "BRL"
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 29.9,
+				"currency": "BRL",
+				"price_source": "store"
+			}
+		},
+		{
+			"name": "teste grátis: amount 0 com preço cheio",
+			"purchase": {
+				"offerType": "trial",
+				"pricePaid": 0,
+				"chargedCurrency": "BRL"
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"type": "trial_started",
+				"amount": 0,
+				"full_price": 29.9,
+				"currency": "BRL",
+				"price_source": "store"
+			}
+		},
+		{
+			"name": "introdutória paga",
+			"purchase": {
+				"offerType": "intro",
+				"pricePaid": 9.9,
+				"chargedCurrency": "BRL"
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 9.9,
+				"currency": "BRL",
+				"price_source": "store"
+			}
+		},
+		{
+			"name": "valor muito grande",
+			"purchase": {
+				"offerType": null,
+				"pricePaid": 2490000,
+				"chargedCurrency": "VND"
+			},
+			"details": {
+				"basePlan": true
+			},
+			"catalog": null,
+			"expected": {
+				"amount": 2490000,
+				"currency": "VND",
+				"price_source": "store"
+			}
+		},
+		{
+			"name": "sem moeda não leva a marca",
+			"purchase": {
+				"offerType": null,
+				"pricePaid": 29.9
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 29.9
+			}
+		},
+		{
+			"name": "sem valor cobrado: preço cheio da oferta mostrada, sem marca",
+			"purchase": {
+				"offerType": null,
+				"chargedCurrency": "BRL"
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 29.9
+			}
+		},
+		{
+			"name": "com base plan o catálogo do SDK não vale",
+			"purchase": {
+				"offerType": null
+			},
+			"details": {
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {}
+		},
+		{
+			"name": "sem base plan: catálogo é o último recurso",
+			"purchase": {
+				"offerType": null
+			},
+			"details": {},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 99
+			}
+		},
+		{
+			"name": "introdutória sem valor cobrado usa o catálogo, sem marca",
+			"purchase": {
+				"offerType": "intro"
+			},
+			"details": {},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"amount": 49
+			}
+		},
+		{
+			"name": "teste sem valor informado não leva a marca",
+			"purchase": {
+				"offerType": "trial"
+			},
+			"details": {
+				"fullPrice": 29.9,
+				"currency": "BRL",
+				"basePlan": true
+			},
+			"catalog": {
+				"priceValue": 99,
+				"introductoryPriceValue": 49
+			},
+			"expected": {
+				"type": "trial_started",
+				"amount": 0,
+				"full_price": 29.9
+			}
+		}
+	]
+}

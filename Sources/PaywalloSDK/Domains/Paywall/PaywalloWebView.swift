@@ -39,6 +39,8 @@ public final class PaywalloWebView: NSObject {
     public weak var delegate: PaywalloWebViewDelegate?
 
     private var allowedOrigin: URL?
+    /// With `allowedOrigin`: the user tapped a link to somewhere else.
+    var onLink: ((URL) -> Void)?
 
     // MARK: - Init
 
@@ -207,11 +209,9 @@ extension PaywalloWebView: WKNavigationDelegate {
             return scheme == "https" || scheme == "about" ? .allow : .cancel
         }
         if action.targetFrame != nil, PaywallURLPolicy.sameOrigin(url, allowedOrigin) { return .allow }
-        // Outside the origin: the system opens it, and only if the user tapped.
+        // Outside the origin: never in here, and only if the user tapped.
         if action.navigationType == .linkActivated, ["https", "mailto", "itms-apps"].contains(scheme) {
-#if os(iOS)
-            UIApplication.shared.open(url, options: [:], completionHandler: nil)
-#endif
+            onLink?(url)
         }
         return .cancel
     }

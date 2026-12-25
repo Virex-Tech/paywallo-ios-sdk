@@ -13,6 +13,7 @@ private final class FakeSurface: PaywallSurface {
     func reveal() { revealed += 1 }
     func reload() { reloads += 1 }
     func notify(_ message: String) { notices.append(message) }
+    func showSurvey(_ survey: Survey, labels: SurveyLabels) {}
     func dismiss() async { dismissed = true }
 }
 
@@ -174,8 +175,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
         let (session, result) = start()
         await open(session)
         session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
-        await until { approve != nil }
-        XCTAssertEqual(surface.notices.count, 1)
+        await until { surface.notices.count == 1 }
         XCTAssertFalse(surface.dismissed)
         approve?("pro.month")
         let outcome = await result.value
@@ -190,7 +190,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
             let (session, result) = start()
             await open(session)
             session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
-            await until { approve != nil }
+            await until { surface.scripts.last?.contains("\"outcome\"") == true }
 
             approve?("pro.month")
 
@@ -209,6 +209,22 @@ final class PaywallPresentationSessionTests: XCTestCase {
 
         let outcome = await result.value
         XCTAssertEqual(outcome, .purchased)
+    }
+
+    func testTheOfferOverACancelledPurchaseClosesAsARestoreWhenItWasAlreadyOwned() async {
+        awaitedProductId = "pro.month"
+        purchaseStatus = .restored
+        let (session, result) = start()
+        await open(session)
+        session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .restored)
+        XCTAssertEqual(closeEvents(), ["restored"])
+        // The approval of the first attempt, if it comes later, changes nothing.
+        approve?("pro.month")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertEqual(closeEvents(), ["restored"])
     }
 
     func testCancelledAndFailedReportTheAutomaticPlacements() async {

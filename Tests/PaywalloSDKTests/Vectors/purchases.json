@@ -1,0 +1,1864 @@
+{
+	"version": 1,
+	"description": "Compras (CONTRATO §6): intenções gravadas antes da folha + compras que a loja lista → o que é do SDK. Tempos em epoch ms; launchedAt, backAt e now são do relógio do aparelho, e purchaseTime é o da loja. Cada passo é uma nova abertura do app: só o registro em disco passa de um para o outro. open: grava a intenção. close: a folha terminou sem compra; outcome cancelled = o usuário desistiu, unconfirmed = erro que não diz se cobrou, not_charged = a loja garante que não cobrou; replaced = a folha anterior foi trocada e o cancelamento pode ser o dela. claim: consulta ou aviso da loja com purchases; sheet = folha aberta (ausente = nenhuma; backAt = quando o usuário voltou ao app, null = ainda na folha); owned = compras concluídas do SDK, na ordem da lista, com a intenção de cada uma; answersSheet = é a compra da folha aberta e responde à chamada de compra que ainda espera. Pendente não entra em owned, mas fica ligada à intenção. answer: aviso da loja com a folha aberta; token = compra que responde a ela (null = nenhuma). confirm: venda guardada e reconhecida. registered: intenções no registro em now, em qualquer ordem, já sem as vencidas. accountId null = a loja não devolveu, ou não foi enviado, o id de conta.",
+	"cases": [
+		{
+			"name": "sem intenção nossa, nada é nosso",
+			"steps": [
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "t2",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800000000000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "mesmo produto comprado por outro SDK, com a nossa intenção aberta",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "cancelada sem conta: a compra seguinte não é nossa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800000060000
+				},
+				{
+					"step": "registered",
+					"now": 1800000060000,
+					"intents": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "pendente de outro SDK não é registrada",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "pending",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "compra em estado desconhecido é ignorada",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "other",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "app morto com a folha aberta: a compra é recuperada",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "repete até confirmar, mesmo já reconhecida, e depois para",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "confirm",
+					"token": "tok"
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800000000000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "outro produto não casa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["outro"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "compra anterior já reconhecida não casa: é antiga, do mesmo usuário",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1799913600000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "relógio do aparelho 4 min adiantado",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1799999760000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "relógio 1 h adiantado, app morto com a folha aberta: a conta prova que é nossa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1799996400000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "relógio 3 dias adiantado, app morto com a folha aberta",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1799740800000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "relógio 8 dias atrasado, app morto com a folha aberta",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800691200000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "relógio 1 h adiantado: compra de outra conta ou sem conta continua não sendo nossa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1799996400000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "t2",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1799996400000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "relógio 1 h adiantado, duas tentativas: vale a mais próxima da compra, e a outra não vende de novo",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000180000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1799996400000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "duas tentativas: vale a feita antes da compra, e a outra não vende de novo",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000180000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "confirm",
+					"token": "tok"
+				},
+				{
+					"step": "registered",
+					"now": 1800000000000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "duas tentativas antes da compra: vale a última",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000180000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000240000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i2",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i2"]
+				}
+			]
+		},
+		{
+			"name": "pendente aprovada dias depois casa pelo token, além do prazo curto",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "pending",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800864000000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "pendente que não veio numa consulta anterior a ela continua registrada, e a aprovação é nossa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "pending",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1"]
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800172800000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "pendente recusada não bloqueia nem se mistura com a compra seguinte",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "pending",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "t2",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800086400000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800086400000,
+					"owned": []
+				},
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800086400000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "t2",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800086460000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800086520000,
+					"owned": [
+						{
+							"token": "t2",
+							"intent": "i2",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "confirm",
+					"token": "t2"
+				},
+				{
+					"step": "registered",
+					"now": 1800086520000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "pendente recusada sai do registro depois de 30 dias",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "pending",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1802505600000,
+					"intents": ["i1"]
+				},
+				{
+					"step": "registered",
+					"now": 1802678400000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "intenção sem compra vence em 7 dias",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "registered",
+					"now": 1800518400000,
+					"intents": ["i1"]
+				},
+				{
+					"step": "registered",
+					"now": 1800691200000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "erro sem desfecho mantém a intenção, e a compra cobrada é recuperada",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "unconfirmed",
+					"now": 1800000120000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "confirm",
+					"token": "tok"
+				},
+				{
+					"step": "registered",
+					"now": 1800000000000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "desfecho que garante que nada foi cobrado descarta a intenção",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "not_charged",
+					"now": 1800000120000
+				},
+				{
+					"step": "registered",
+					"now": 1800000120000,
+					"intents": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "cancelada, e o banco conclui horas depois",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800000120000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800018000000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800086400000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "erro sem desfecho, e o banco conclui horas depois",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "unconfirmed",
+					"now": 1800000120000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800018000000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800086400000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "cancelada: nem outra conta, nem sem conta, nem outro produto casam",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "t2",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "t3",
+							"productIds": ["outro"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800255600000,
+					"intents": ["i1"]
+				}
+			]
+		},
+		{
+			"name": "cancelada só casa com pagamento feito em até 72 h, e sai do registro em 7 dias",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800262800000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800262800000,
+					"owned": []
+				},
+				{
+					"step": "registered",
+					"now": 1800262800000,
+					"intents": ["i1"]
+				},
+				{
+					"step": "registered",
+					"now": 1800691200000,
+					"intents": []
+				}
+			]
+		},
+		{
+			"name": "paga horas depois de cancelada, com o app reaberto no 4º dia e já reconhecida pelo servidor",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800000060000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800018000000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800345600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "cancelamento atrasado da folha trocada não apaga a intenção da nova",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000060000
+				},
+				{
+					"step": "close",
+					"intent": "i2",
+					"outcome": "cancelled",
+					"now": 1800000061000,
+					"replaced": true
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000120000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"sheet": {
+						"intent": "i2",
+						"backAt": null
+					},
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i2",
+							"answersSheet": true
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "reconhecida pelo servidor antes de o app voltar ainda é nossa, se a conta confere",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800007200000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "já reconhecida e sem conta não é nossa, nem com a folha aberta",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "sem conta, só a folha aberta prova que a compra é nossa",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": true
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "sem conta, intenção mantida por erro sem desfecho não prova nada",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "unconfirmed",
+					"now": 1800000120000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "erro atrasado não apaga a compra que a varredura já ligou",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "close",
+					"intent": "i1",
+					"outcome": "cancelled",
+					"now": 1800001200000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": true
+						}
+					],
+					"now": 1800000600000,
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "a compra da folha aberta achada na varredura responde a quem espera por ela",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000030000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": true
+						}
+					]
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000120000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": true
+						}
+					]
+				}
+			]
+		},
+		{
+			"name": "a varredura acha uma compra anterior: ela não responde à folha de outro produto",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "open",
+					"intent": "i2",
+					"productId": "outro",
+					"accountId": "me",
+					"launchedAt": 1800000120000
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800000600000,
+					"sheet": {
+						"intent": "i2",
+						"backAt": null
+					},
+					"owned": [
+						{
+							"token": "tok",
+							"intent": "i1",
+							"answersSheet": false
+						}
+					]
+				},
+				{
+					"step": "registered",
+					"now": 1800086400000,
+					"intents": ["i1", "i2"]
+				}
+			]
+		},
+		{
+			"name": "aviso de outra compra não responde à folha",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["outro"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "superwall",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"now": 1800000060000,
+					"token": null
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						},
+						{
+							"token": "nosso",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"now": 1800000060000,
+					"token": "nosso"
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"now": 1800000060000,
+					"token": "tok"
+				}
+			]
+		},
+		{
+			"name": "folha muda há horas, com o usuário de volta ao app: só responde pela conta",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": "me",
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000060000
+					},
+					"now": 1800010800000,
+					"token": null
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800010800000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000060000
+					},
+					"owned": []
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": "me",
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000060000
+					},
+					"now": 1800010800000,
+					"token": "tok"
+				}
+			]
+		},
+		{
+			"name": "folha sem conta, muda há horas: nada responde",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000060000
+					},
+					"now": 1800010800000,
+					"token": null
+				},
+				{
+					"step": "claim",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"now": 1800010800000,
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000060000
+					},
+					"owned": []
+				}
+			]
+		},
+		{
+			"name": "sem conta, cadastro de cartão demorado na nossa folha ainda é resposta dela",
+			"steps": [
+				{
+					"step": "open",
+					"intent": "i1",
+					"productId": "p",
+					"accountId": null,
+					"launchedAt": 1800000000000
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": null
+					},
+					"now": 1800000540000,
+					"token": "tok"
+				},
+				{
+					"step": "answer",
+					"purchases": [
+						{
+							"token": "tok",
+							"productIds": ["p"],
+							"accountId": null,
+							"purchaseTime": 1800000060000,
+							"state": "purchased",
+							"acknowledged": false
+						}
+					],
+					"sheet": {
+						"intent": "i1",
+						"backAt": 1800000540000
+					},
+					"now": 1800000540000,
+					"token": "tok"
+				}
+			]
+		}
+	]
+}

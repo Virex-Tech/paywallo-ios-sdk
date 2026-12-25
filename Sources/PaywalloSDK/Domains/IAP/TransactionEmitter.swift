@@ -129,6 +129,7 @@ public final class TransactionEmitter {
             log("sale without amount or currency, kept for later: \(sale.productId) tx=\(sale.transactionId)")
             return false
         }
+        if sale.isOtherAccount { props["other_account"] = AnyCodable(true) }
         if let paywall = sale.paywallId ?? paywallId { props["paywall_id"] = AnyCodable(paywall) }
         if let variant = sale.variantId ?? variantId { props["variant_id"] = AnyCodable(variant) }
 
@@ -199,7 +200,7 @@ public final class TransactionEmitter {
 
     // MARK: - Private
 
-    private func distinctId() -> String? {
+    func distinctId() -> String? {
         distinctIdProvider()
     }
 

@@ -51,7 +51,9 @@ final class PlacementEngine {
     /// Automatic placements waiting for the first config, outside the decision queue.
     private var deferred: Task<Task<Void, Never>, Never>?
     /// `dismiss()` calls, to cancel a paywall still being decided.
-    private var dismissals = 0
+    private(set) var dismissals = 0
+    /// From the preview link until it leaves the screen: no automatic paywall meanwhile.
+    var isPreviewActive = false
     private(set) var runtime: PlacementRuntime?
     private var presenter: PlacementPresenting?
     private var session: PaywallSession?
@@ -110,7 +112,7 @@ final class PlacementEngine {
     private var pendingAutomatic: [(placement: String, params: [String: JSONValue])] = []
 
     /// The init wait counts from `since`, the arrival of the call, not from its turn.
-    private func waitForStart(since: Date = Date()) async -> Bool {
+    func waitForStart(since: Date = Date()) async -> Bool {
         if isStarted { return true }
         let remaining = readyTimeoutMs - Int(-since.timeIntervalSinceNow * 1000)
         guard remaining > 0 else { return false }
@@ -138,10 +140,13 @@ final class PlacementEngine {
         queue = nil
         initialRefresh = nil
         deferred = nil
+        isPreviewActive = false
     }
 
     /// reset()/deleteUserData().
     func clear() async {
+        // The survey on screen belongs to the user who is leaving.
+        presenter?.dropSurvey()
         // Before boot loads state and cache, triggers wait for it.
         guard isStarted else {
             NativeStorage.shared.remove(PlacementStore.storageKey)
@@ -252,6 +257,39 @@ final class PlacementEngine {
         presenter?.dismiss()
     }
 
+    // MARK: - Preview
+
+    /// A paywall is loading or open, the preview included.
+    var isPaywallOpen: Bool { busy || (presenter?.isPresenting ?? false) }
+
+    /// Variables of the paywall for the preview: only reads, and skips the subscription lookup.
+    func previewContext() async -> JSONValue {
+        let config = PlacementConfigDocument(schemaVersion: 1, campaigns: [], paywalls: nil, products: nil)
+        let snapshot = await takeSnapshot(config, placement: "preview", params: [:], needsSubscription: false)
+        return .object([
+            "user": .object(snapshot.context.user),
+            "device": .object(snapshot.context.device),
+            "params": .object([:]),
+        ])
+    }
+
+    /// On a cold start the link may arrive before the app has a window.
+    func waitForPresenter() async -> Bool {
+        for _ in 0..<(readyTimeoutMs / 50) where presenter?.isAvailable != true {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        return presenter?.isAvailable == true
+    }
+
+    /// Nothing of the app is told nor recorded.
+    func presentPreview(_ request: PresentRequest) async -> CloseOutcome {
+        guard let presenter else { return .loadFailed }
+        return await presenter.present(request, events: PresentEvents(
+            onVisible: {}, onCustomAction: { _ in }, onCustomPlacement: { _, _ in },
+            onUserAttributes: { _ in }, onPurchaseProblem: { _, _ in }
+        ))
+    }
+
     // MARK: - Decision
 
     /// Decisions run one at a time, in arrival order; presentation does not hold the queue.
@@ -296,7 +334,10 @@ final class PlacementEngine {
         if current { runtime.store.recordOccurrence(placement, at: snapshot.context.now) }
         if campaigns.isEmpty { return skip(call, .placementNotFound) }
         guard let presenter, presenter.isAvailable else { return error(PlacementErrorCode.noPresenter) }
-        if busy || presenter.isPresenting {
+        // In front of a preview there is no user action to lose.
+        if automatic, isPreviewActive { return {} }
+        // The preview does not refuse the app's `register`: it leaves when that paywall opens.
+        if busy || (presenter.isPresenting && !presenter.isPreviewing) {
             trackTrigger(placement, result: "error", reason: PlacementErrorCode.alreadyPresented)
             return error(PlacementErrorCode.alreadyPresented)
         }
@@ -440,7 +481,8 @@ final class PlacementEngine {
                 epoch: match.audience.epoch,
                 variantId: match.variant.id
             ),
-            deadline: deadline
+            deadline: deadline,
+            surveys: Survey.parse(paywall.surveys)
         )
     }
 

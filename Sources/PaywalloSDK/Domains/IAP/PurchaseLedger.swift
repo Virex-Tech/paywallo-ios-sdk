@@ -9,6 +9,7 @@ final class PurchaseLedger: @unchecked Sendable {
     static let shared = PurchaseLedger()
     static let storageKey = "@paywallo:iap_ledger"
     private static let maxIds = 500
+    private static let maxBuyers = 10
     /// Longest a stored intent lives: a pending purchase may take this long to be approved.
     private static let intentMaxAgeMs: Double = 30 * 24 * 60 * 60 * 1000
     /// How long after the tap the charge of a purchase may be dated, when the sheet never
@@ -33,6 +34,16 @@ final class PurchaseLedger: @unchecked Sendable {
         var owned: [String]?
         /// Cancelled or failed attempts: the store may still charge them.
         var failed: [String: Intent]?
+        /// Who opened the store sheet on this device. The App Store delivers a purchase to
+        /// every device of the Apple ID, whoever is using it.
+        var buyers: [String]?
+    }
+
+    /// What was known when the sheet opened, to tell a new sale from an earlier one.
+    struct BeforeSheet {
+        let recorded: Set<String>
+        /// An attempt the store never answered, about to be replaced by the new one.
+        let attempt: Intent?
     }
 
     private let storage: NativeStorage
@@ -83,6 +94,22 @@ final class PurchaseLedger: @unchecked Sendable {
         locked { state.owned?.contains(transactionId) ?? false }
     }
 
+    func beforeSheet(_ productId: String) -> BeforeSheet {
+        locked {
+            BeforeSheet(recorded: claimed.union(state.emitted), attempt: state.attempts[productId])
+        }
+    }
+
+    /// The user of this device whose token went with a purchase.
+    func buyer(of token: UUID) -> String? {
+        locked { state.buyers?.last { Self.accountToken(for: $0) == token } }
+    }
+
+    /// `deleteUserData()`.
+    func forgetBuyer(_ distinctId: String) {
+        mutate { state in _ = state.buyers?.removeAll { $0 == distinctId } }
+    }
+
     /// The purchase about to open the store sheet.
     func recordIntent(
         _ productId: String,
@@ -100,6 +127,10 @@ final class PurchaseLedger: @unchecked Sendable {
             state.attempts[productId] = Intent(
                 at: ms, distinctId: distinctId, paywallId: paywallId, variantId: variantId
             )
+            if let distinctId, Self.accountToken(for: distinctId) != nil {
+                let others = (state.buyers ?? []).filter { $0 != distinctId }
+                state.buyers = Array((others + [distinctId]).suffix(Self.maxBuyers))
+            }
         }
     }
 
@@ -118,6 +149,14 @@ final class PurchaseLedger: @unchecked Sendable {
             guard let attempt = state.attempts.removeValue(forKey: productId) else { return }
             state.failed = (state.failed ?? [:]).merging([productId: attempt]) { _, new in new }
             reserved["failed:\(productId)"] = nil
+        }
+    }
+
+    /// The sheet answered with something that is not a new sale.
+    func closeAttempt(_ productId: String) {
+        mutate { state in
+            state.attempts[productId] = nil
+            reserved["attempt:\(productId)"] = nil
         }
     }
 
@@ -140,23 +179,25 @@ final class PurchaseLedger: @unchecked Sendable {
         return (bytes.6 & 0xF0) >> 4 == 4 && (bytes.8 & 0xC0) >> 6 == 2 ? uuid : nil
     }
 
-    /// Open purchases this transaction can answer: not older than the tap, not too long
-    /// after it, and not bought under another account token. Call under `lock`.
+    /// Not older than the tap, not too long after it, and not bought under another token.
+    private static func canAnswer(_ intent: Intent, within window: Double, _ purchaseDate: Date, _ token: UUID?) -> Bool {
+        let purchasedMs = purchaseDate.timeIntervalSince1970 * 1000
+        return purchasedMs >= intent.at - clockSlackMs
+            && purchasedMs <= intent.at + window
+            && (token == nil || token == accountToken(for: intent.distinctId))
+    }
+
+    /// Open purchases this transaction can answer. Call under `lock`.
     private func candidates(
         _ productId: String, _ purchaseDate: Date, _ token: UUID?
     ) -> [(slot: String, intent: Intent)] {
-        let purchasedMs = purchaseDate.timeIntervalSince1970 * 1000
         let open: [(String, Intent?, Double)] = [
             ("pending", state.pending[productId], Self.intentMaxAgeMs),
             ("attempt", state.attempts[productId], Self.attemptWindowMs),
             ("failed", state.failed?[productId], Self.failedWindowMs),
         ]
         return open.compactMap { slot, intent, window in
-            guard let intent,
-                  purchasedMs >= intent.at - Self.clockSlackMs,
-                  purchasedMs <= intent.at + window,
-                  token == nil || token == Self.accountToken(for: intent.distinctId)
-            else { return nil }
+            guard let intent, Self.canAnswer(intent, within: window, purchaseDate, token) else { return nil }
             return ("\(slot):\(productId)", intent)
         }
     }
@@ -164,6 +205,15 @@ final class PurchaseLedger: @unchecked Sendable {
     /// The open purchase this transaction answers, without taking it.
     func intent(productId: String, purchaseDate: Date, accountToken: UUID? = nil) -> Intent? {
         locked { candidates(productId, purchaseDate, accountToken).first?.intent }
+    }
+
+    /// The purchase started before this sheet that an earlier transaction answers.
+    func earlierIntent(
+        productId: String, purchaseDate: Date, accountToken: UUID?, before: BeforeSheet
+    ) -> Intent? {
+        if let attempt = before.attempt,
+           Self.canAnswer(attempt, within: Self.attemptWindowMs, purchaseDate, accountToken) { return attempt }
+        return intent(productId: productId, purchaseDate: purchaseDate, accountToken: accountToken)
     }
 
     /// Takes the open purchase for one transaction: no other may answer it until it is

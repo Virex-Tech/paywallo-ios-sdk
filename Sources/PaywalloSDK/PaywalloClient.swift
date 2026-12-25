@@ -35,6 +35,7 @@ public final class PaywalloClient {
     private var offeringService: OfferingService?
     private var autoPreloadPlacement: String?
     private let placementEngine = PlacementEngine()
+    private let paywallPreview = PaywallPreview()
     private var foregroundObserver: NSObjectProtocol?
     /// Read before this launch writes anything: tells a new install from an SDK update.
     private var priorUse: (isNewInstall: Bool, firstSeen: Date?)?
@@ -387,6 +388,7 @@ public final class PaywalloClient {
             debug: debug
         )
         iap.keepFresh(subscriptionManager)
+        iap.anonId = { [weak self] in self?.identityManager.getAnonId() }
         iap.setTransactionEmitter(emitter)
         self.iapService = iap
         self.transactionEmitter = emitter
@@ -621,6 +623,7 @@ public final class PaywalloClient {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
         await identityManager.deleteUserData()
+        PurchaseLedger.shared.forgetBuyer(distinctId)
         // The cached status of the erased user goes with it.
         subscriptionManager.setUserId(identityManager.getDistinctId())
         await placementEngine.clear()
@@ -1113,7 +1116,24 @@ public final class PaywalloClient {
 
     // MARK: - Deep Links
 
+    /// Forward every URL the app opens with, cold start included: the editor's preview link
+    /// arrives here too, and it opens the draft instead of firing `deepLink_open`.
     public func handleDeepLink(_ url: URL) async {
+        if PreviewLink.matches(url.absoluteString) {
+            await paywallPreview.receive(
+                url.absoluteString,
+                engine: placementEngine,
+                ready: { [weak self] in await self?.waitUntilReady() },
+                notify: { notice in
+                    #if canImport(UIKit) && canImport(WebKit)
+                    return PlacementPresenter.alert(notice.text(language: Localization.shared.getCurrentLanguage()))
+                    #else
+                    return true
+                    #endif
+                }
+            )
+            return
+        }
         await deepLinkCapture?.handleUrl(url)
         await placementEngine.fire("deepLink_open", params: ["url": .string(url.absoluteString)])
     }
@@ -1225,9 +1245,9 @@ public final class PaywalloClient {
                 self?.eventBatcher.enqueue(name: name, properties: properties, priority: .critical)
             },
             requestPermission: { [weak self] permission in
-                guard permission == "notification" || permission == "notifications",
-                      let manager = self?.notificationsManager else { return "unsupported" }
-                return await manager.requestPushPermission().rawValue
+                await PaywallPermission.status(permission) {
+                    await self?.notificationsManager?.requestPushPermission()
+                }
             },
             language: { (Localization.shared.getCurrentLanguage(), Localization.defaultLanguage) }
         )
@@ -1300,6 +1320,7 @@ public final class PaywalloClient {
         notificationsManager = nil
         deepLinkCapture = nil
 
+        await paywallPreview.stop()
         await placementEngine.stop()
         if let foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)

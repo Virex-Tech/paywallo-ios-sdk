@@ -6,6 +6,8 @@ private final class RecordingBatcher: EventBatcherProtocol, @unchecked Sendable 
     private let lock = NSLock()
     private var events: [(properties: [String: AnyCodable], distinctId: String)] = []
     var accepts = true
+    /// Runs while the event is being recorded.
+    var onRecord: () async -> Void = {}
 
     func enqueue(name: String, properties: [String: AnyCodable], priority: EventPriority, timestamp: TimeInterval?) {}
     func flush() async {}
@@ -18,7 +20,8 @@ private final class RecordingBatcher: EventBatcherProtocol, @unchecked Sendable 
         distinctId: String,
         eventId: String
     ) async -> Bool {
-        record(properties, distinctId)
+        await onRecord()
+        return record(properties, distinctId)
     }
 
     private func record(_ properties: [String: AnyCodable], _ distinctId: String) -> Bool {
@@ -26,6 +29,20 @@ private final class RecordingBatcher: EventBatcherProtocol, @unchecked Sendable 
         defer { lock.unlock() }
         if accepts { events.append((properties, distinctId)) }
         return accepts
+    }
+
+    var last: [String: AnyCodable]? {
+        lock.lock()
+        defer { lock.unlock() }
+        return events.last?.properties
+    }
+
+    /// `tx_id` of the events marked `other_account`.
+    var others: [String] {
+        lock.lock()
+        defer { lock.unlock() }
+        return events.filter { $0.properties["other_account"]?.value as? Bool == true }
+            .compactMap { $0.properties["tx_id"]?.value as? String }
     }
 
     /// "tx:type:buyer", sorted: deliveries in parallel have no order.
@@ -58,14 +75,17 @@ private struct FakeTransaction: VerifiedTransaction {
     var originalID: UInt64 = 2
     var productID = "p"
     var purchaseDate = Date()
+    var signedDate = Date()
+    var isConsumable = false
     var appAccountToken: UUID?
     var price: Decimal? = 9.9
     var ownershipType = StoreKit.Transaction.OwnershipType.purchased
-    var isPurchaseReason = false
+    var isRenewalReason: Bool?
     var appliedOfferType: StoreKit.Transaction.OfferType?
     var offerPaymentMode: String?
     var currencyIdentifier: String? = "BRL"
-    func finish() async {}
+    var onFinish: @Sendable () -> Void = {}
+    func finish() async { onFinish() }
 }
 
 /// Who a store transaction belongs to, and what it is.
@@ -236,10 +256,20 @@ final class SaleRulesTests: XCTestCase {
     func testAnotherAccountTokenIsNotOurs() async {
         open(daysAgo: 0, buyer: "$paywallo_anon:\(UUID().uuidString)")
 
-        await service.process(delivery("t1", token: UUID()))
+        let token = UUID()
+        var approved: [String] = []
+        let stop = service.onPurchaseApproved { approved.append($0) }
+        defer { stop() }
+
+        await service.process(delivery("t1", token: token))
+        await service.process(delivery("t1", token: token))
 
         XCTAssertEqual(spy.sent, ["t1:completed:current"])
+        XCTAssertEqual(spy.others, ["t1"])
+        XCTAssertNil(spy.last?["paywall_id"])
         XCTAssertEqual(finished.value, 0)
+        XCTAssertTrue(approved.isEmpty)
+        XCTAssertNotNil(ledger.intent(productId: "p", purchaseDate: Date()))
     }
 
     func testTheTokenOfTheBuyerStillMatchesAfterAReset() async {
@@ -249,6 +279,7 @@ final class SaleRulesTests: XCTestCase {
         await service.process(delivery("t1", token: token))
 
         XCTAssertEqual(spy.sent, ["t1:completed:$paywallo_anon:\(token.uuidString)"])
+        XCTAssertNil(spy.last?["other_account"])
     }
 
     // MARK: - Redelivery
@@ -334,11 +365,16 @@ final class SaleRulesTests: XCTestCase {
 
     func testARenewalIsNotAPurchase() {
         let renewal = FakeTransaction(id: 3, originalID: 2)
-        let resubscription = FakeTransaction(id: 3, originalID: 2, isPurchaseReason: true)
+        let resubscription = FakeTransaction(id: 3, originalID: 2, isRenewalReason: false)
 
         XCTAssertFalse(service.incoming(renewal, type: .renewed).isPurchase)
         XCTAssertTrue(service.incoming(resubscription, type: .renewed).isPurchase)
         XCTAssertTrue(service.incoming(FakeTransaction(), type: .renewed).isPurchase)
+        // The listener does not give the open purchase to what may be a renewal; the sheet
+        // only takes for a renewal what the store calls one.
+        XCTAssertFalse(renewal.isRenewal)
+        XCTAssertFalse(resubscription.isRenewal)
+        XCTAssertTrue(FakeTransaction(id: 3, originalID: 2, isRenewalReason: true).isRenewal)
     }
 
     func testFamilySharingIsNotAPurchase() async {
@@ -377,6 +413,301 @@ final class SaleRulesTests: XCTestCase {
 
         XCTAssertTrue(result.success)
         XCTAssertEqual(seen.value, 1)
+    }
+
+    /// Buying what is already subscribed: the store answers with the current renewal.
+    func testARenewalHandedBackByTheSheetIsNotASale() async {
+        let id = newId()
+
+        let result = await buy(FakeTransaction(id: id, originalID: 2, isRenewalReason: true))
+
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+        XCTAssertEqual(spy.sent, ["\(id):renewed:buyer"])
+        XCTAssertNil(spy.last?["paywall_id"])
+        XCTAssertNil(spy.last?["variant_id"])
+        XCTAssertEqual(finished.value, 1)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    /// iOS 15 and 16 may not say it: a new sale is not lost for that.
+    func testWithoutTheReasonTheSheetSells() async {
+        let id = newId()
+
+        let result = await buy(FakeTransaction(id: id, originalID: 2))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+    }
+
+    func testAResubscriptionFromTheSheetIsASale() async {
+        let id = newId()
+
+        let result = await buy(FakeTransaction(id: id, originalID: 2, isRenewalReason: false))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+        XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
+    }
+
+    // MARK: - The sheet and the listener deliver the same transaction
+
+    func testTheListenerDuringTheSheet() async {
+        for isRenewal in [false, true] {
+            setSpy()
+            let id = newId()
+            let transaction = sheetTransaction(id, isRenewal: isRenewal)
+            let service = service!
+
+            let result = await buy(transaction, during: {
+                await service.process(service.incoming(transaction, type: .renewed))
+            })
+
+            XCTAssertEqual(PaywallPurchaseStatus(result), isRenewal ? .restored : .purchased)
+            assertRecordedOnce(id, isRenewal)
+        }
+    }
+
+    /// The listener still records it when the sheet answers.
+    func testTheListenerIsStillRecordingWhenTheSheetAnswers() async {
+        for isRenewal in [false, true] {
+            setSpy()
+            spy.onRecord = { try? await Task.sleep(nanoseconds: 200_000_000) }
+            let id = newId()
+            let transaction = sheetTransaction(id, isRenewal: isRenewal)
+            let service = service!
+
+            _ = await buy(transaction, during: {
+                Task { await service.process(service.incoming(transaction, type: .renewed)) }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            })
+
+            assertRecordedOnce(id, isRenewal)
+        }
+    }
+
+    func testTheListenerAfterTheSheet() async {
+        for isRenewal in [false, true] {
+            setSpy()
+            let id = newId()
+            let transaction = sheetTransaction(id, isRenewal: isRenewal)
+
+            _ = await buy(transaction)
+            await service.process(service.incoming(transaction, type: .renewed))
+
+            assertRecordedOnce(id, isRenewal)
+        }
+    }
+
+    private func sheetTransaction(_ id: UInt64, isRenewal: Bool) -> FakeTransaction {
+        let finished = finished
+        return FakeTransaction(
+            id: id, originalID: isRenewal ? 2 : id, isRenewalReason: isRenewal, onFinish: { finished.add() }
+        )
+    }
+
+    private func setSpy() {
+        spy = RecordingBatcher()
+        service = makeService()
+        finishedBefore = finished.value
+    }
+
+    private func assertRecordedOnce(_ id: UInt64, _ isRenewal: Bool, line: UInt = #line) {
+        XCTAssertEqual(spy.sent.map { String($0.prefix { $0 != ":" }) }, [String(id)], line: line)
+        XCTAssertEqual(finished.value - finishedBefore, 1, line: line)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()), line: line)
+    }
+
+    // MARK: - The sheet hands back an earlier purchase
+
+    private let hour: TimeInterval = 3600
+
+    /// A lifetime purchase of three hours ago.
+    private func earlier(_ id: UInt64, token: UUID? = nil) -> FakeTransaction {
+        FakeTransaction(id: id, originalID: id, purchaseDate: Date().addingTimeInterval(-3 * hour), appAccountToken: token)
+    }
+
+    func testAnEarlierPurchaseIsNotANewSale() async {
+        service.isOpenInStore = { _ in false }
+
+        let result = await buy(earlier(newId()))
+
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    func testAnEarlierPurchaseAlreadyRecordedIsOnlyFinished() async {
+        let id = newId()
+        ledger.markEmitted(String(id))
+
+        let result = await buy(earlier(id))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+        XCTAssertTrue(spy.sent.isEmpty)
+        XCTAssertEqual(finished.value, 1)
+    }
+
+    func testALostSaleGoesToThePaywallThatMadeIt() async {
+        service.isOpenInStore = { _ in false }
+        for pending in [true, false] {
+            let id = newId()
+            ledger.recordIntent(
+                "p", distinctId: "first", paywallId: "old", at: Date().addingTimeInterval(-3 * hour - 10)
+            )
+            if pending { ledger.markPending("p") }
+
+            let result = await buy(earlier(id))
+
+            XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+            XCTAssertTrue(spy.sent.contains("\(id):completed:first"))
+            XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "old")
+        }
+    }
+
+    /// Nothing recorded, but the store still waits for it: in doubt it is a sale.
+    func testAnEarlierPurchaseStillOpenIsASale() async {
+        service.isOpenInStore = { _ in true }
+        let id = newId()
+
+        let result = await buy(earlier(id))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+    }
+
+    func testAStoreThatDoesNotAnswerDoesNotHoldTheSale() async {
+        service.isOpenInStore = { _ in
+            try? await Task.sleep(nanoseconds: 30_000_000_000)
+            return false
+        }
+        let began = Date()
+
+        let result = await buy(earlier(newId()))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .purchased)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+    }
+
+    // MARK: - Another account of the same Apple ID
+
+    func testEveryUpdateOfAnotherAccountGoesOutMarkedAndStaysOpen() async {
+        let token = UUID()
+        for _ in 0..<2 {
+            await service.process(delivery("a", isPurchase: false, token: token))
+            await service.process(delivery("b", .refunded, token: token))
+            await service.process(delivery("c", .canceled, token: token))
+        }
+
+        XCTAssertEqual(spy.sent, ["a:renewed:current", "b:refunded:current", "c:canceled:current"])
+        XCTAssertEqual(spy.others.sorted(), ["a", "b", "c"])
+        XCTAssertEqual(finished.value, 0)
+    }
+
+    func testTheSheetHandsBackThePurchaseOfAnotherAccount() async {
+        for isRenewal in [false, true] {
+            setSpy()
+            ledger.recordIntent("p", distinctId: "waiting")
+            ledger.markPending("p")
+            let id = newId()
+            let transaction = FakeTransaction(
+                id: id, originalID: isRenewal ? 2 : id, appAccountToken: UUID(), isRenewalReason: isRenewal
+            )
+
+            let result = await buy(transaction)
+            _ = await buy(transaction)
+
+            XCTAssertTrue(result.success)
+            XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+            XCTAssertEqual(spy.sent, ["\(id):\(isRenewal ? "renewed" : "completed"):buyer"])
+            XCTAssertEqual(spy.others, [String(id)])
+            XCTAssertNil(spy.last?["paywall_id"])
+            XCTAssertEqual(finished.value, 0)
+            XCTAssertEqual(ledger.intent(productId: "p", purchaseDate: Date())?.distinctId, "waiting")
+        }
+    }
+
+    func testARenewalGoesToTheUserOfThisDeviceWhoBought() async {
+        let token = UUID()
+        ledger.recordIntent("p", distinctId: token.uuidString)
+        ledger.clearIntent("p")
+
+        await service.process(delivery("r", isPurchase: false, token: token))
+        let id = newId()
+        let result = await buy(FakeTransaction(id: id, originalID: 2, appAccountToken: token, isRenewalReason: true))
+
+        XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+        XCTAssertEqual(spy.sent, ["\(id):renewed:\(token.uuidString)", "r:renewed:\(token.uuidString)"].sorted())
+        XCTAssertTrue(spy.others.isEmpty)
+        ledger.forgetBuyer(token.uuidString)
+        await service.process(delivery("r2", isPurchase: false, token: token))
+        XCTAssertTrue(spy.sent.contains("r2:renewed:current"), "deleteUserData() forgets who bought")
+        XCTAssertEqual(spy.others, ["r2"])
+    }
+
+    /// Old installs keep a `distinctId` apart from the anonymous id that went as the token.
+    func testTheTokenOfTheAnonymousIdIsTheCurrentUser() async {
+        let token = UUID()
+        service.anonId = { "$paywallo_anon:\(token.uuidString)" }
+
+        await service.process(delivery("t1", token: token))
+
+        XCTAssertEqual(spy.sent, ["t1:completed:current"])
+        XCTAssertTrue(spy.others.isEmpty)
+    }
+
+    /// The refund of a sale made by this SDK is ours whatever its token.
+    func testTheRefundOfOurSaleIsNotOfAnotherAccount() async {
+        ledger.markOwned("t1")
+        ledger.markEmitted("t1")
+
+        await service.process(delivery("t1", .refunded, token: UUID()))
+
+        XCTAssertEqual(spy.sent, ["t1:refunded:current"])
+        XCTAssertTrue(spy.others.isEmpty)
+    }
+
+    // MARK: - Consumables
+
+    func testTheSameConsumableIsNotDeliveredTwice() async {
+        let id = newId()
+        let coins = FakeTransaction(id: id, originalID: id, isConsumable: true)
+        spy.accepts = false
+        let first = await buy(coins)
+        spy.accepts = true
+
+        let second = await buy(coins)
+
+        XCTAssertTrue(first.success)
+        XCTAssertFalse(second.success)
+        XCTAssertEqual(second.error?.code, PurchaseErrorCode.purchaseFailed)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"], "the sale is recorded all the same")
+        let third = await buy(FakeTransaction(id: newId(), originalID: 5, isConsumable: true))
+        XCTAssertTrue(third.success)
+    }
+
+    // MARK: - Helpers of the sheet
+
+    private var finishedBefore = 0
+
+    /// `StoreKitManager.shared` finishes each id only once in the process.
+    private func newId() -> UInt64 { UInt64.random(in: 1_000...UInt64(Int64.max)) }
+
+    /// Taps to buy "p"; the sheet answers with `transaction` after `during`.
+    private func buy(
+        _ transaction: FakeTransaction, during: @escaping @Sendable () async -> Void = {}
+    ) async -> PurchaseResult {
+        var answer = transaction
+        let finished = finished
+        answer.onFinish = { finished.add() }
+        let sent = answer
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in
+            await during()
+            return (sent, "jws")
+        }
+        return await service.purchase(productId: "p", distinctId: "buyer", paywallId: "pw", variantId: "v")
     }
 
     // MARK: - Where the sheet is anchored

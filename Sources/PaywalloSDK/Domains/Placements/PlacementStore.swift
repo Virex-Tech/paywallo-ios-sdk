@@ -20,6 +20,8 @@ struct PlacementState: Codable {
     var occurrences: OccurrenceMap = [:]
     var hits: [String: Hits] = [:]
     var assignments: [String: StoredAssignment] = [:]
+    /// Surveys already shown. Optional: state saved by an older version does not have it.
+    var surveys: [String: Bool]?
 }
 
 /// Frequency limits, occurrences and sticky assignments, persisted as one snapshot.
@@ -87,7 +89,15 @@ final class PlacementStore {
         persist()
     }
 
-    /// reset()/deleteUserData(): assignments, limits and occurrences start over.
+    /// `false` when already shown, or when the call comes from before a `clear()`.
+    func claimSurvey(_ key: String, generation: Int) -> Bool {
+        guard generation == self.generation, state.surveys?[key] == nil else { return false }
+        state.surveys = (state.surveys ?? [:]).merging([key: true]) { _, new in new }
+        persist()
+        return true
+    }
+
+    /// reset()/deleteUserData(): assignments, limits, occurrences and surveys start over.
     func clear() {
         generation += 1
         state = PlacementState(installedAt: state.installedAt)

@@ -65,6 +65,7 @@ public final class DeepLinkAttributionCapture {
 
     /// Parse attribution data from URL query parameters.
     public func parseAttributionFromUrl(_ url: URL) -> AttributionInput? {
+        if PreviewLink.matches(url.absoluteString) { return nil }
         guard let components = url.query, !components.isEmpty else { return nil }
 
         let params = parseQueryParams(components)

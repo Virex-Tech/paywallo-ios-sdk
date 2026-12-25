@@ -55,6 +55,8 @@ struct ConfigPaywall: Decodable {
     /// Forwarded to the renderer as received.
     let settings: JSONValue?
     let productSlots: [ProductSlot]?
+    /// Kept raw: a malformed survey is dropped by `Survey.parse`, never the whole config.
+    let surveys: JSONValue?
 
     var isGated: Bool { settings?["gating"]?.stringValue == "gated" }
 }

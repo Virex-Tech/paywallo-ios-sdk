@@ -24,6 +24,8 @@ struct SaleFacts: Equatable {
     var distinctId: String?
     var paywallId: String?
     var variantId: String?
+    /// Bought under the account token of nobody known on this device, or of another SDK.
+    var isOtherAccount = false
 
     /// What was charged. The catalog only fills what the transaction does not carry.
     static func charge(

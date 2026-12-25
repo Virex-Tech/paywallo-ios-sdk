@@ -17,7 +17,7 @@ No `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.11.0")
+    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.11.1")
 ]
 ```
 
@@ -43,8 +43,23 @@ Paywallo.shared.register(placement: "onboarding_end", feature: { startPremiumFlo
 ```
 
 O SDK decide no aparelho qual paywall mostrar. `getPresentationResult`, `preloadPlacements`
-e `dismissPaywall` completam a API. O SDK não faz mais preload automático de campanhas no
-`initialize`: peça com `autoPreloadCampaign` (paywalls v1) ou `preloadPlacements` (v2).
+e `dismissPaywall` completam a API. Os paywalls das campanhas ativas são pré-carregados ao
+iniciar; `preloadPlacements` adianta os placements que você escolher. As campanhas de
+paywalls v1 não têm mais preload automático: peça com `autoPreloadCampaign`.
+
+Um callback do paywall (validar um cupom, por exemplo) chega em `onCustomCallback`, e a
+página espera a resposta por até 10 s:
+
+```swift
+let handler = PlacementHandler(onCustomCallback: { request in
+    let isValid = await validateCoupon(request.variables["coupon"] as? String)
+    return PlacementCallbackReply(isValid ? .success : .failure)
+})
+Paywallo.shared.register(placement: "onboarding_end", handler: handler)
+```
+
+Para a prévia do editor por QR abrir no app, repasse toda URL recebida, inclusive a que abre
+o app do zero: `await Paywallo.shared.handleDeepLink(url)`.
 
 ## Compras
 
@@ -106,7 +121,7 @@ Nenhuma é dependência obrigatória — o SDK funciona sem elas.
 
 ## Versão
 
-Esta distribuição segue a versão **2.11.0**, a mesma do SDK Paywallo para Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
+Esta distribuição está na versão **2.11.1**, da linha 2.11 do SDK Paywallo; o número de correção pode diferir do usado em Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
 
 Histórico de mudanças em [CHANGELOG.md](CHANGELOG.md).
 

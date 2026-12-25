@@ -65,6 +65,37 @@ final class PlacementVectorsTests: XCTestCase {
         return try JSONDecoder().decode([ConfigVariant].self, from: data)
     }
 
+    /// Files that hold no case for this SDK, and who runs them.
+    private static let notApplicable = [
+        "document-v2": "web editor and server",
+        "play-offers": "Google Play",
+        "purchases": "Google Play",
+    ]
+
+    /// Cases of each group, all run by the tests of this file and of `PaywallFlowVectorsTests`.
+    private static let groups: [String: [String: Int]] = [
+        "bucket": ["cases": 40, "pick": 7, "assignment": 4],
+        "conditions": ["cases": 83],
+        "decision": ["names": 31, "configs": 28, "cases": 70, "subscriptions": 10, "preload": 10],
+        "frequency": ["limits": 31, "occurrences": 13, "resets": 1],
+        "bridge": ["webToNative": 29, "nativeToWeb": 20, "exchanges": 17, "pageViewTiming": 4],
+        "surveys": ["parse": 22, "draw": 7, "moments": 23, "customText": 14, "events": 6],
+    ]
+
+    /// A file, group or case that arrives without a test fails here instead of being skipped.
+    func testNoVectorIsIgnored() throws {
+        let urls = try XCTUnwrap(Bundle.module.urls(forResourcesWithExtension: "json", subdirectory: "Vectors"))
+        let files = Set(urls.map { $0.deletingPathExtension().lastPathComponent })
+        XCTAssertEqual(files, Set(Self.groups.keys).union(Self.notApplicable.keys))
+        for (file, expected) in Self.groups {
+            var found: [String: Int] = [:]
+            for (group, value) in try XCTUnwrap(load(file).objectValue) {
+                if let count = value.arrayValue?.count ?? value.objectValue?.count { found[group] = count }
+            }
+            XCTAssertEqual(found, expected, file)
+        }
+    }
+
     func testBucketVectors() throws {
         let vectors = try load("bucket")
         let cases = try XCTUnwrap(vectors["cases"]?.arrayValue)
