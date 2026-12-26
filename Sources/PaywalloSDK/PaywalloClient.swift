@@ -624,6 +624,7 @@ public final class PaywalloClient {
         }
         await identityManager.deleteUserData()
         PurchaseLedger.shared.forgetBuyer(distinctId)
+        iapService?.abandonPurchase()
         // The cached status of the erased user goes with it.
         subscriptionManager.setUserId(identityManager.getDistinctId())
         await placementEngine.clear()
@@ -1232,12 +1233,11 @@ public final class PaywalloClient {
                 )
                 return PaywallPurchaseStatus(result)
             },
-            restore: { [weak self] in
-                let distinctId = self?.identityManager.getDistinctId()
-                if await !iap.restore(distinctId: distinctId).isEmpty { return true }
+            restore: { [weak self] storeIds in
+                if await iap.restoresAccess(on: storeIds) { return true }
                 // Nothing local: ask the App Store (may prompt for the password) and retry.
                 _ = try? await self?.subscriptionManager.restorePurchases()
-                return await !iap.restore(distinctId: distinctId).isEmpty
+                return await iap.restoresAccess(on: storeIds)
             },
             abandonPurchase: { iap.abandonPurchase() },
             onPurchaseApproved: { iap.onPurchaseApproved($0) },
@@ -1294,6 +1294,8 @@ public final class PaywalloClient {
         await notificationsManager?.invalidateLocalToken()
         // Update subscription manager to new distinct ID.
         subscriptionManager.setUserId(identityManager.getDistinctId())
+        // A store sheet that never answered must not keep the next user from buying.
+        iapService?.abandonPurchase()
         await placementEngine.clear()
     }
 

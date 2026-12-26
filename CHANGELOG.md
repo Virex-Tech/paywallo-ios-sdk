@@ -81,6 +81,18 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha.
 - A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
   finalizada.
+- Compra aprovada com o paywall aberto não é entregue de novo se a loja a devolver no toque
+  seguinte.
+- A venda é sempre de quem tocou em comprar, mesmo sem `distinctId` em `purchase()` (que agora
+  usa o usuário atual, inclusive no `appAccountToken`) e mesmo que o usuário mude antes da
+  resposta da loja. Um novo toque não apaga a tentativa que a loja ainda não respondeu.
+- `purchase()` não abre a folha da loja se a tentativa não puder ser gravada no aparelho.
+- Oferta introdutória sem preço na transação e no catálogo espera o valor, em vez de sair com o
+  preço cheio.
+- iOS 15 e 16: reassinatura concluída com o app fechado é reconhecida como a compra em aberto.
+- `reset()` e `deleteUserData()` liberam a compra que a loja nunca respondeu. A compra em aberto
+  de um usuário apagado, aprovada depois, sai com `other_account: true` também sem token.
+- Restaurar no paywall: vale qualquer assinatura ativa, ou compra única de um produto do paywall.
 - Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.
 - Compra que a loja devolve como cancelada ou com erro e cobra em seguida (até 1 h) é
   registrada como do comprador, e o paywall aberto fecha como comprado.

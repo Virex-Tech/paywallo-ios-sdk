@@ -88,6 +88,10 @@ private struct FakeTransaction: VerifiedTransaction {
     func finish() async { onFinish() }
 }
 
+private final class ReadOnlyStorage: NativeStorage, @unchecked Sendable {
+    override func set(_ key: String, value: String) -> Bool { false }
+}
+
 /// Who a store transaction belongs to, and what it is.
 final class SaleRulesTests: XCTestCase {
     private var storage: NativeStorage!
@@ -724,10 +728,21 @@ final class SaleRulesTests: XCTestCase {
             await service.process(delivery(slot))
 
             XCTAssertEqual(spy.sent, ["\(slot):completed:current"])
+            XCTAssertEqual(spy.others, [slot], "without a token, it still is not the current user's")
+            XCTAssertNil(spy.last?["paywall_id"])
             let reopened = PurchaseLedger(storage: storage)
             XCTAssertNil(reopened.intent(productId: "p", purchaseDate: Date()), slot)
             XCTAssertEqual(reopened.intent(productId: "other", purchaseDate: Date())?.distinctId, "kept", slot)
         }
+    }
+
+    /// Its price was missing, so it never went out before the user was erased.
+    func testASaleNeverRecordedOfAnErasedUserIsNotTheCurrentUsers() async {
+        ledger.markOwned("t1")
+
+        await service.process(delivery("t1", token: UUID()))
+
+        XCTAssertEqual(spy.others, ["t1"])
     }
 
     /// Old installs keep a `distinctId` apart from the anonymous id that went as the token.
@@ -752,7 +767,164 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertTrue(spy.others.isEmpty)
     }
 
+    // MARK: - The buyer is who taps
+
+    func testAPendingPurchaseWithoutAnIdIsOfWhoTapped() async {
+        var user = "first"
+        service.setTransactionEmitter(
+            TransactionEmitter(batcher: spy, productProvider: { _ in nil }, distinctIdProvider: { user })
+        )
+        await service.legacyMigration?.value
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in throw PurchaseErrorFactory.create(PurchaseErrorCode.pendingPurchase) }
+        let result = await service.purchase(productId: "p", distinctId: nil)
+        XCTAssertTrue(result.pending)
+        user = "second"
+
+        await service.process(delivery("t1"))
+
+        XCTAssertEqual(spy.sent, ["t1:completed:first"])
+        XCTAssertTrue(spy.others.isEmpty)
+        XCTAssertEqual(finished.value, 1)
+    }
+
+    func testTheOldApiAfterACancelOnThePaywallIsNotOfThatPaywall() async {
+        ledger.recordIntent("p", distinctId: "buyer", paywallId: "pw", variantId: "v")
+        ledger.markFailed("p")
+        let id = newId()
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in (FakeTransaction(id: id, originalID: id), "jws") }
+
+        let result = await service.purchase(productId: "p", distinctId: "buyer")
+
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+        XCTAssertNil(spy.last?["paywall_id"])
+    }
+
+    /// The first sheet was given up on and the next user tapped the same product.
+    func testTheChargeOfAReplacedSheetIsOfItsBuyer() async {
+        for answersLate in [false, true] {
+            setSpy()
+            let first = UUID()
+            let second = UUID()
+            let replaced = ledger.recordIntent("p", distinctId: first.uuidString, paywallId: "old")
+            ledger.recordIntent("p", distinctId: second.uuidString, paywallId: "new")
+            if answersLate {
+                _ = service.failed(
+                    PurchaseErrorFactory.create(PurchaseErrorCode.pendingPurchase),
+                    productId: "p", paywallId: "old", attempt: replaced
+                )
+            }
+            XCTAssertEqual(
+                ledger.intent(productId: "p", purchaseDate: Date(), accountToken: second)?.paywallId, "new"
+            )
+
+            let id = "late-\(answersLate)"
+            await service.process(delivery(id, token: first))
+
+            XCTAssertEqual(spy.sent, ["\(id):completed:\(first.uuidString)"])
+            XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "old")
+            XCTAssertTrue(spy.others.isEmpty)
+            XCTAssertEqual(finished.value - finishedBefore, 1)
+        }
+    }
+
+    func testAPurchaseThatCannotBeSavedDoesNotOpenTheSheet() async {
+        ledger = PurchaseLedger(storage: ReadOnlyStorage(service: suite, defaults: UserDefaults(suiteName: suite)!))
+        service = makeService()
+        let opened = Counter()
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in
+            opened.add()
+            return (FakeTransaction(), "jws")
+        }
+
+        let result = await service.purchase(productId: "p", distinctId: "buyer", paywallId: nil, variantId: nil)
+
+        XCTAssertFalse(result.success)
+        XCTAssertEqual(result.error?.code, PurchaseErrorCode.purchaseFailed)
+        XCTAssertEqual(opened.value, 0)
+        XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
+    }
+
+    // MARK: - What iOS 15 and 16 do not say
+
+    /// The app died with the sheet open: the only trace is the attempt on disk.
+    func testAResubscriptionWithoutTheReasonAnswersTheOpenPurchase() async {
+        let finished = finished
+        ledger.recordIntent("p", distinctId: "buyer", paywallId: "pw")
+        let id = newId()
+        let resubscription = FakeTransaction(id: id, originalID: 2, onFinish: { finished.add() })
+
+        await service.process(service.incoming(resubscription, type: .renewed))
+
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+        XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
+        XCTAssertEqual(finished.value, 1)
+
+        // Days after the tap it may be the renewal of what was approved.
+        open(daysAgo: 8, pending: true)
+        let renewal = newId()
+        await service.process(service.incoming(FakeTransaction(id: renewal, originalID: 2), type: .renewed))
+
+        XCTAssertTrue(spy.sent.contains("\(renewal):renewed:current"))
+    }
+
+    func testAnIntroductoryOfferWithoutItsPriceWaits() async {
+        let product = PaywalloSDK.Product(
+            productId: "p", title: "Pro", description: "", price: "39.90", priceValue: 39.9,
+            currency: "BRL", localizedPrice: "R$ 39,90", type: .subscription
+        )
+        service.setTransactionEmitter(
+            TransactionEmitter(batcher: spy, productProvider: { _ in product }, distinctIdProvider: { "current" })
+        )
+        var intro = FakeTransaction(price: nil, appliedOfferType: .introductory, offerPaymentMode: "payAsYouGo")
+
+        let unknown = SaleFacts(transaction: intro, storeProduct: nil, cached: product)
+        let early = await service.settle(unknown, paywallId: nil, variantId: nil, finish: {})
+        XCTAssertFalse(early)
+        XCTAssertTrue(spy.sent.isEmpty)
+
+        intro.price = 1.9
+        let known = SaleFacts(transaction: intro, storeProduct: nil, cached: product)
+        let later = await service.settle(known, paywallId: nil, variantId: nil, finish: {})
+        XCTAssertTrue(later)
+        XCTAssertEqual(spy.last?["amount"]?.value as? Double ?? 0, 1.9, accuracy: 0.001)
+    }
+
+    // MARK: - Restore on a paywall
+
+    func testAnySubscriptionRestoresButAOneTimePurchaseMustBeOfThePaywall() {
+        func counts(_ id: String, _ isSubscription: Bool) -> Bool {
+            IAPService.countsAsRestored(id, isSubscription: isSubscription, on: ["sold"])
+        }
+        XCTAssertTrue(counts("elsewhere", true))
+        XCTAssertTrue(counts("sold", false))
+        XCTAssertFalse(counts("elsewhere", false))
+    }
+
     // MARK: - Consumables
+
+    /// Approved with the paywall open, which already handed it over.
+    func testWhatTheOpenPaywallAlreadyGotIsNotBoughtAgain() async {
+        for isConsumable in [true, false] {
+            setSpy()
+            open(daysAgo: 0, pending: true)
+            let id = newId()
+            let transaction = FakeTransaction(id: id, originalID: id, isConsumable: isConsumable)
+            var approved: [String] = []
+            let stop = service.onPurchaseApproved { approved.append($0) }
+            defer { stop() }
+            await service.process(service.incoming(transaction, type: .renewed))
+            XCTAssertEqual(approved, ["p"])
+
+            let again = await buy(transaction)
+
+            XCTAssertEqual(PaywallPurchaseStatus(again), isConsumable ? .failed : .restored)
+            XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+        }
+    }
 
     func testTheSameConsumableIsNotDeliveredTwice() async {
         let id = newId()

@@ -26,6 +26,13 @@ final class PurchaseLedger: @unchecked Sendable {
         var variantId: String?
     }
 
+    /// An open purchase of a user erased by `deleteUserData()`, without the name.
+    private struct Erased: Codable {
+        let productId: String
+        let from: Double
+        let until: Double
+    }
+
     private struct State: Codable {
         var emitted: [String] = []
         var attempts: [String: Intent] = [:]
@@ -37,6 +44,8 @@ final class PurchaseLedger: @unchecked Sendable {
         /// Who opened the store sheet on this device. The App Store delivers a purchase to
         /// every device of the Apple ID, whoever is using it.
         var buyers: [String]?
+        /// Only of who had no account token: with one, the token tells it is not the current user.
+        var erased: [Erased]?
     }
 
     /// What was known when the sheet opened, to tell a new sale from an earlier one.
@@ -108,6 +117,19 @@ final class PurchaseLedger: @unchecked Sendable {
     /// `deleteUserData()`: a late approval must not recreate the erased user on the server.
     func forgetBuyer(_ distinctId: String) {
         mutate { state in
+            if Self.accountToken(for: distinctId) == nil {
+                let open: [([String: Intent], Double)] = [
+                    (state.pending, Self.intentMaxAgeMs),
+                    (state.attempts, Self.attemptWindowMs),
+                    (state.failed ?? [:], Self.failedWindowMs),
+                ]
+                for (intents, window) in open {
+                    for (productId, intent) in intents where intent.distinctId == distinctId {
+                        let erased = Erased(productId: productId, from: intent.at, until: intent.at + window)
+                        state.erased = (state.erased ?? []) + [erased]
+                    }
+                }
+            }
             state.buyers = state.buyers?.filter { $0 != distinctId }
             state.attempts = state.attempts.filter { $0.value.distinctId != distinctId }
             state.pending = state.pending.filter { $0.value.distinctId != distinctId }
@@ -115,53 +137,81 @@ final class PurchaseLedger: @unchecked Sendable {
         }
     }
 
-    /// The purchase about to open the store sheet.
+    /// Bought by a user erased since, under no account token.
+    func isErased(productId: String, purchaseDate: Date) -> Bool {
+        let purchasedMs = purchaseDate.timeIntervalSince1970 * 1000
+        return locked {
+            (state.erased ?? []).contains {
+                $0.productId == productId && purchasedMs >= $0.from - Self.clockSlackMs && purchasedMs <= $0.until
+            }
+        }
+    }
+
+    /// The purchase about to open the store sheet. `nil` when it did not reach the disk: without
+    /// it a sale could be lost, so the sheet must not open.
+    @discardableResult
     func recordIntent(
         _ productId: String,
         distinctId: String? = nil,
         paywallId: String? = nil,
         variantId: String? = nil,
         at now: Date = Date()
-    ) {
+    ) -> Intent? {
         let ms = now.timeIntervalSince1970 * 1000
-        mutate { state in
+        let intent = Intent(at: ms, distinctId: distinctId, paywallId: paywallId, variantId: variantId)
+        let saved = mutate(undoIfNotSaved: true) { state in
             state.attempts = state.attempts.filter { ms - $0.value.at < Self.intentMaxAgeMs }
             state.pending = state.pending.filter { ms - $0.value.at < Self.intentMaxAgeMs }
             state.failed = state.failed?.filter { ms - $0.value.at < Self.failedWindowMs }
+            state.erased = state.erased?.filter { ms - $0.from < Self.intentMaxAgeMs }
+            // The store never answered this one and may still charge it, for that buyer.
+            if let unanswered = state.attempts[productId] {
+                state.failed = (state.failed ?? [:]).merging([productId: unanswered]) { _, new in new }
+                reserved["failed:\(productId)"] = reserved["attempt:\(productId)"]
+            }
             reserved["attempt:\(productId)"] = nil
-            state.attempts[productId] = Intent(
-                at: ms, distinctId: distinctId, paywallId: paywallId, variantId: variantId
-            )
+            state.attempts[productId] = intent
             if let distinctId, Self.accountToken(for: distinctId) != nil {
                 let others = (state.buyers ?? []).filter { $0 != distinctId }
                 state.buyers = Array((others + [distinctId]).suffix(Self.maxBuyers))
             }
         }
+        return saved ? intent : nil
+    }
+
+    /// Removes the attempt whose sheet answered (`nil`: the current one). A late answer finds it
+    /// under `failed` when a newer tap took its place, and the newer one stays.
+    private static func take(_ productId: String, _ answered: Intent?, from state: inout State) -> Intent? {
+        if answered == nil || state.attempts[productId] == answered {
+            return state.attempts.removeValue(forKey: productId)
+        }
+        guard state.failed?[productId] == answered else { return nil }
+        return state.failed?.removeValue(forKey: productId)
     }
 
     /// The attempt went to approval. The first request is the one kept.
-    func markPending(_ productId: String) {
+    func markPending(_ productId: String, _ answered: Intent? = nil) {
         mutate { state in
-            guard let attempt = state.attempts.removeValue(forKey: productId) else { return }
+            guard let attempt = Self.take(productId, answered, from: &state) else { return }
             if state.pending[productId] == nil { state.pending[productId] = attempt }
         }
     }
 
     /// Cancelled or failed: kept for a while, apart from a pending purchase. The store may
     /// say so and still charge (payment fixed in Settings, authentication in the bank app).
-    func markFailed(_ productId: String) {
+    func markFailed(_ productId: String, _ answered: Intent? = nil) {
         mutate { state in
-            guard let attempt = state.attempts.removeValue(forKey: productId) else { return }
+            guard let attempt = Self.take(productId, answered, from: &state) else { return }
             state.failed = (state.failed ?? [:]).merging([productId: attempt]) { _, new in new }
             reserved["failed:\(productId)"] = nil
         }
     }
 
     /// The sheet answered with something that is not a new sale.
-    func closeAttempt(_ productId: String) {
+    func closeAttempt(_ productId: String, _ answered: Intent? = nil) {
         mutate { state in
-            state.attempts[productId] = nil
-            reserved["attempt:\(productId)"] = nil
+            _ = Self.take(productId, answered, from: &state)
+            if state.attempts[productId] == nil { reserved["attempt:\(productId)"] = nil }
         }
     }
 
@@ -194,7 +244,7 @@ final class PurchaseLedger: @unchecked Sendable {
 
     /// Open purchases this transaction can answer. Call under `lock`.
     private func candidates(
-        _ productId: String, _ purchaseDate: Date, _ token: UUID?
+        _ productId: String, _ purchaseDate: Date, _ token: UUID?, longest: Double = .infinity
     ) -> [(slot: String, intent: Intent)] {
         let open: [(String, Intent?, Double)] = [
             ("pending", state.pending[productId], Self.intentMaxAgeMs),
@@ -202,7 +252,7 @@ final class PurchaseLedger: @unchecked Sendable {
             ("failed", state.failed?[productId], Self.failedWindowMs),
         ]
         return open.compactMap { slot, intent, window in
-            guard let intent, Self.canAnswer(intent, within: window, purchaseDate, token) else { return nil }
+            guard let intent, Self.canAnswer(intent, within: min(window, longest), purchaseDate, token) else { return nil }
             return ("\(slot):\(productId)", intent)
         }
     }
@@ -223,11 +273,13 @@ final class PurchaseLedger: @unchecked Sendable {
 
     /// Takes the open purchase for one transaction: no other may answer it until it is
     /// cleared or released. Synchronous, so two deliveries cannot both take it.
+    /// `mayBeRenewal`: only a charge near the tap, before any renewal of it could happen.
     func reserveIntent(
-        productId: String, purchaseDate: Date, accountToken: UUID?, transactionId: String
+        productId: String, purchaseDate: Date, accountToken: UUID?, transactionId: String, mayBeRenewal: Bool = false
     ) -> Intent? {
         locked {
-            let found = candidates(productId, purchaseDate, accountToken)
+            let longest = mayBeRenewal ? Self.attemptWindowMs : .infinity
+            let found = candidates(productId, purchaseDate, accountToken, longest: longest)
                 .first { reserved[$0.slot] == nil || reserved[$0.slot] == transactionId }
             if let found { reserved[found.slot] = transactionId }
             return found?.intent
@@ -253,12 +305,19 @@ final class PurchaseLedger: @unchecked Sendable {
         return body()
     }
 
-    private func mutate(_ body: (inout State) -> Void) {
-        locked {
+    /// `false` when the change is only in memory; with `undoIfNotSaved`, not even there.
+    @discardableResult
+    private func mutate(undoIfNotSaved: Bool = false, _ body: (inout State) -> Void) -> Bool {
+        locked { () -> Bool in
+            let before = (state, reserved)
             body(&state)
-            guard let data = try? JSONEncoder().encode(state),
-                  let json = String(data: data, encoding: .utf8) else { return }
-            storage.set(Self.storageKey, value: json)
+            if let data = try? JSONEncoder().encode(state), let json = String(data: data, encoding: .utf8) {
+                storage.set(Self.storageKey, value: json)
+                // UserDefaults never reports a failed write.
+                if storage.get(Self.storageKey) == json { return true }
+            }
+            if undoIfNotSaved { (state, reserved) = before }
+            return false
         }
     }
 }

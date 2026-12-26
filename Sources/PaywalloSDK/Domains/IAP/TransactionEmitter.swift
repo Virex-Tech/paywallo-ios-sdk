@@ -109,6 +109,7 @@ public final class TransactionEmitter {
         let type = sale.kind ?? (sale.isFreeTrial ? "trial_started" : "completed")
         let product = productProvider(sale.productId)
         let currency = sale.currency ?? product?.currency
+        let listPrice: Double? = sale.isPriceMissing ? nil : product?.priceValue
         var props: [String: AnyCodable] = [
             "type": AnyCodable(type),
             "tx_id": AnyCodable(sale.transactionId),
@@ -118,7 +119,7 @@ public final class TransactionEmitter {
             let zero: Double = 0
             props["amount"] = AnyCodable(zero)
             if let full = sale.fullPrice ?? product?.priceValue { props["full_price"] = AnyCodable(full) }
-        } else if type != "canceled", let amount = sale.price ?? product?.priceValue, amount >= 0 {
+        } else if type != "canceled", let amount = sale.price ?? listPrice, amount >= 0 {
             props["amount"] = AnyCodable(amount)
         }
         if type != "canceled" {

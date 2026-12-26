@@ -199,7 +199,7 @@ final class FlowPresenter: PlacementPresenting {
                 return []
             },
             purchase: { _, _, _ in await store.purchase() },
-            restore: { await store.restore() },
+            restore: { _ in await store.restore() },
             onPurchaseApproved: { observer in
                 MainActor.assertOnMain { store.approve = observer }
                 return { MainActor.assertOnMain { store.approve = nil } }

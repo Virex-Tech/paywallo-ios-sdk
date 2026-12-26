@@ -30,6 +30,8 @@ protocol VerifiedTransaction: Sendable {
 extension VerifiedTransaction {
     /// Surely a first purchase or a resubscription. For what arrives with nobody waiting.
     var isPurchase: Bool { originalID == id || isRenewalReason == false }
+    /// Resubscription or renewal, the store does not say which (iOS 15 and 16).
+    var isUnexplained: Bool { originalID != id && isRenewalReason == nil }
     /// Surely a renewal. For what the sheet returns, which in doubt is a sale.
     var isRenewal: Bool { originalID != id && isRenewalReason == true }
 }

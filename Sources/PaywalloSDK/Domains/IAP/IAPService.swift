@@ -19,6 +19,8 @@ struct IncomingTransaction {
     var isOwnPurchase = true
     /// Set by whoever started the purchase; StoreKit keeps it on every transaction of it.
     var appAccountToken: UUID?
+    /// Not `isPurchase`, but the store did not call it a renewal either.
+    var isUnexplained = false
 }
 #endif
 
@@ -40,7 +42,8 @@ public final class IAPService: @unchecked Sendable {
     private var inFlight: (token: UUID, productId: String, isConsumable: Bool)?
     /// Consumables whose store call never answered: only they stay closed to a new tap.
     private var abandoned: [UUID: String] = [:]
-    /// Consumables `purchase()` already answered with success.
+    /// Consumables already handed over: `purchase()` answered with success, or the open paywall
+    /// was told of the approval.
     private var delivered: Set<String> = []
     private var debug: Bool
     private(set) var transactionEmitter: TransactionEmitter?
@@ -206,11 +209,16 @@ public final class IAPService: @unchecked Sendable {
         abandoned[token] = nil
     }
 
-    /// `false` when this consumable had already been answered.
-    private func markDelivered(_ transactionId: String) -> Bool {
+    private func deliveredSoFar() -> Set<String> {
         stateLock.lock()
         defer { stateLock.unlock() }
-        return delivered.insert(transactionId).inserted
+        return delivered
+    }
+
+    private func markDelivered(_ transactionId: String) {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        delivered.insert(transactionId)
     }
 
     /// The paywall gave up on the running purchase, whose store call may never answer. The
@@ -362,8 +370,10 @@ public final class IAPService: @unchecked Sendable {
 
         #if canImport(StoreKit)
         if #available(iOS 15.0, macOS 12.0, *) {
+            // The buyer is who taps, even if the user changes before the approval.
+            let buyer = distinctId.flatMap { $0.isEmpty ? nil : $0 } ?? transactionEmitter?.distinctId()
             return await performStoreKitPurchase(
-                token: token, productId: productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId
+                token: token, productId: productId, distinctId: buyer, paywallId: paywallId, variantId: variantId
             )
         } else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.storeNotAvailable)
@@ -422,7 +432,16 @@ public final class IAPService: @unchecked Sendable {
         // Written before the sheet opens: if the app dies before the result comes back, the
         // redelivered transaction is still recognised as this new sale.
         let before = ledger.beforeSheet(productId)
-        ledger.recordIntent(productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId)
+        let handedOver = deliveredSoFar()
+        guard let attempt = ledger.recordIntent(
+            productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId
+        ) else {
+            let error = PurchaseErrorFactory.create(
+                PurchaseErrorCode.purchaseFailed, message: "The purchase could not be saved on the device."
+            )
+            transactionEmitter?.emitTransactionFailed(productId: productId, error: "intent_not_saved", paywallId: paywallId)
+            return PurchaseResult(success: false, error: error)
+        }
 
         // Perform StoreKit purchase
         let transaction: any VerifiedTransaction
@@ -430,7 +449,7 @@ public final class IAPService: @unchecked Sendable {
         do {
             guard let outcome = try await storeSheet(storeProduct, distinctId),
                   let verified = outcome.transaction as? any VerifiedTransaction else {
-                ledger.markFailed(productId)
+                ledger.markFailed(productId, attempt)
                 let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "No transaction returned.")
                 transactionEmitter?.emitTransactionFailed(productId: productId, error: "no_transaction_returned", paywallId: paywallId)
                 return PurchaseResult(success: false, error: error)
@@ -438,10 +457,10 @@ public final class IAPService: @unchecked Sendable {
             transaction = verified
             jwsRepresentation = outcome.jws
         } catch let purchaseError as PurchaseError {
-            return failed(purchaseError, productId: productId, paywallId: paywallId)
+            return failed(purchaseError, productId: productId, paywallId: paywallId, attempt: attempt)
         } catch {
             let err = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: error.localizedDescription)
-            return failed(err, productId: productId, paywallId: paywallId)
+            return failed(err, productId: productId, paywallId: paywallId, attempt: attempt)
         }
 
         let purchase = Purchase(
@@ -457,13 +476,17 @@ public final class IAPService: @unchecked Sendable {
         let isNewSale = await settleSheet(
             transaction, sale, distinctId: distinctId, paywallId: paywallId, variantId: variantId, before: before
         )
-        if !isNewSale { ledger.closeAttempt(productId) }
-        // The store hands back a consumable still open in place of a new one.
-        if transaction.isConsumable, !markDelivered(sale.transactionId) {
-            let error = PurchaseErrorFactory.create(
-                PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
-            )
-            return failed(error, productId: productId, paywallId: paywallId)
+        if !isNewSale { ledger.closeAttempt(productId, attempt) }
+        // The store hands back a consumable still open in place of a new one. Approved while this
+        // sheet was open, it is the answer to it.
+        if transaction.isConsumable {
+            if handedOver.contains(sale.transactionId) {
+                let error = PurchaseErrorFactory.create(
+                    PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
+                )
+                return failed(error, productId: productId, paywallId: paywallId, attempt: attempt)
+            }
+            markDelivered(sale.transactionId)
         }
 
         var result = PurchaseResult(success: true, purchase: purchase)
@@ -491,15 +514,18 @@ public final class IAPService: @unchecked Sendable {
         let token = transaction.appAccountToken
         // The sheet sends the token of who taps: under another one it was bought before.
         let hasOtherToken = token != nil && token != PurchaseLedger.accountToken(for: distinctId)
+        // Of nobody known here: recorded, but not taken as an answer to a purchase. Only a
+        // consumable is finished: while open, the store returns it in place of a new one.
+        func settleOther() async {
+            if transaction.isRenewal { sale.kind = "renewed" }
+            sale.distinctId = distinctId
+            sale.isOtherAccount = true
+            await settle(sale, paywallId: nil, variantId: nil, finish: transaction.isConsumable ? finish : {})
+        }
         if hasOtherToken {
             let buyer = self.buyer(of: token)
-            // Of nobody known here: recorded, but not taken as an answer to a purchase. Only a
-            // consumable is finished: while open, the store returns it in place of a new one.
-            if buyer == nil, !ledger.isOwned(sale.transactionId) {
-                if transaction.isRenewal { sale.kind = "renewed" }
-                sale.distinctId = distinctId
-                sale.isOtherAccount = true
-                await settle(sale, paywallId: nil, variantId: nil, finish: transaction.isConsumable ? finish : {})
+            if buyer == nil, !isRecordedSale(sale.transactionId) {
+                await settleOther()
                 return false
             }
             owner = buyer ?? distinctId
@@ -526,6 +552,10 @@ public final class IAPService: @unchecked Sendable {
             var isOpen = ledger.isOwned(sale.transactionId)
             if !isOpen { isOpen = await isStillOpen(transaction.id) }
             guard isOpen else { return false }
+            if token == nil, ledger.isErased(productId: sale.productId, purchaseDate: transaction.purchaseDate) {
+                await settleOther()
+                return false
+            }
             if hasOtherToken {
                 await settleDirect(sale, distinctId: owner, paywallId: nil, variantId: nil, finish: finish)
                 return false
@@ -548,12 +578,15 @@ public final class IAPService: @unchecked Sendable {
     #endif
 
     /// Pending is neither a failure nor a cancellation: no event, and the purchase stays open.
-    func failed(_ error: PurchaseError, productId: String, paywallId: String?) -> PurchaseResult {
+    /// `attempt`: the one of the sheet that answered, which a newer tap may have replaced.
+    func failed(
+        _ error: PurchaseError, productId: String, paywallId: String?, attempt: PurchaseLedger.Intent? = nil
+    ) -> PurchaseResult {
         if error.code == PurchaseErrorCode.pendingPurchase {
-            ledger.markPending(productId)
+            ledger.markPending(productId, attempt)
             return PurchaseResult(success: false, pending: true)
         }
-        ledger.markFailed(productId)
+        ledger.markFailed(productId, attempt)
         transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
         return PurchaseResult(success: false, error: error)
     }
@@ -566,6 +599,11 @@ public final class IAPService: @unchecked Sendable {
         let current = transactionEmitter?.distinctId()
         if [current, anonId()].contains(where: { PurchaseLedger.accountToken(for: $0) == token }) { return current }
         return ledger.buyer(of: token)
+    }
+
+    /// Started here and already sent under its buyer: a later refund is not of another account.
+    private func isRecordedSale(_ transactionId: String) -> Bool {
+        ledger.isOwned(transactionId) && ledger.wasEmitted(transactionId)
     }
 
     /// The sale `purchase()` just got back from the store.
@@ -651,7 +689,8 @@ public final class IAPService: @unchecked Sendable {
             },
             finish: { await StoreKitManager.shared.finishOnce(transaction) },
             isOwnPurchase: transaction.ownershipType == .purchased,
-            appAccountToken: transaction.appAccountToken
+            appAccountToken: transaction.appAccountToken,
+            isUnexplained: transaction.isUnexplained
         )
     }
 
@@ -690,10 +729,12 @@ public final class IAPService: @unchecked Sendable {
         // Taken before any `await`, so a second delivery cannot answer it too.
         let intent = reserveIntent(for: update)
         let buyer = self.buyer(of: update.appAccountToken)
-        // Another device of the same Apple ID, or another SDK with its own token. It still goes
-        // out: the server links the sale of the webhook to the user through it.
-        let isOtherAccount = update.appAccountToken != nil && buyer == nil && intent == nil
-            && !ledger.isOwned(update.transactionId)
+        // Another device of the same Apple ID, another SDK with its own token, or a user erased
+        // since. It still goes out: the server links the sale of the webhook to the user through it.
+        let isOfNobodyHere = update.appAccountToken != nil
+            ? buyer == nil
+            : update.isPurchase && ledger.isErased(productId: update.productId, purchaseDate: update.purchaseDate)
+        let isOtherAccount = isOfNobodyHere && intent == nil && !isRecordedSale(update.transactionId)
         if intent != nil { ledger.markOwned(update.transactionId) }
         let finish = ledger.isOwned(update.transactionId) ? update.finish : {}
 
@@ -718,7 +759,9 @@ public final class IAPService: @unchecked Sendable {
             }
             if intent != nil {
                 ledger.clearIntent(update.productId)
-                currentApprovalObservers().forEach { $0(update.productId) }
+                let observers = currentApprovalObservers()
+                if !observers.isEmpty { markDelivered(update.transactionId) }
+                observers.forEach { $0(update.productId) }
             }
             if update.type == .renewed { return }
         }
@@ -730,14 +773,16 @@ public final class IAPService: @unchecked Sendable {
         await settle(facts, paywallId: nil, variantId: nil, finish: finish)
     }
 
-    /// A renewal never answers a purchase the user started.
+    /// A renewal never answers a purchase the user started. When the store does not say what it
+    /// is, an open purchase of ours close to it does.
     private func reserveIntent(for transaction: IncomingTransaction) -> PurchaseLedger.Intent? {
-        guard transaction.isPurchase else { return nil }
+        guard transaction.isPurchase || transaction.isUnexplained else { return nil }
         return ledger.reserveIntent(
             productId: transaction.productId,
             purchaseDate: transaction.purchaseDate,
             accountToken: transaction.appAccountToken,
-            transactionId: transaction.transactionId
+            transactionId: transaction.transactionId,
+            mayBeRenewal: !transaction.isPurchase
         )
     }
 
@@ -770,21 +815,39 @@ public final class IAPService: @unchecked Sendable {
 
     /// Restores from the active StoreKit transactions, which are already verified.
     public func restore(distinctId: String?) async -> [Purchase] {
+        await restoreEntitlements().map { $0.purchase }
+    }
+
+    /// Restore asked on a paywall that sells `storeIds`.
+    func restoresAccess(on storeIds: Set<String>) async -> Bool {
+        await restoreEntitlements().contains {
+            Self.countsAsRestored($0.purchase.productId, isSubscription: $0.isSubscription, on: storeIds)
+        }
+    }
+
+    /// Any active subscription, even of a plan sold elsewhere; a one-time purchase only when
+    /// this paywall sells it.
+    static func countsAsRestored(_ productId: String, isSubscription: Bool, on storeIds: Set<String>) -> Bool {
+        isSubscription || storeIds.contains(productId)
+    }
+
+    private func restoreEntitlements() async -> [(purchase: Purchase, isSubscription: Bool)] {
         #if canImport(StoreKit)
         guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
         await legacyMigration?.value
 
-        var restored: [Purchase] = []
+        var restored: [(purchase: Purchase, isSubscription: Bool)] = []
         for entitlement in await StoreKitManager.shared.getActiveEntitlements() {
             let transaction = entitlement.transaction
             await settleRestored(incoming(transaction, type: .renewed))
-            restored.append(Purchase(
+            let purchase = Purchase(
                 productId: transaction.productID,
                 transactionId: String(transaction.id),
                 transactionDate: transaction.purchaseDate.timeIntervalSince1970 * 1000,
                 receipt: entitlement.jwsRepresentation,
                 platform: .ios
-            ))
+            )
+            restored.append((purchase: purchase, isSubscription: transaction.productType == .autoRenewable))
         }
         return restored
         #else

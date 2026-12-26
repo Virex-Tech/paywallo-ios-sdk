@@ -26,6 +26,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
     private var approve: ((String) -> Void)?
     private var purchaseStatus = PaywallPurchaseStatus.purchased
     private var restores = false
+    private var restoredOn: Set<String>?
     private var storeHasProduct = true
     private var timeoutMs = 10_000
     private var deadline: Date?
@@ -72,7 +73,8 @@ final class PaywallPresentationSessionTests: XCTestCase {
                     return self?.purchaseStatus ?? .failed
                 }
             },
-            restore: { [weak self, restores] in
+            restore: { [weak self, restores] storeIds in
+                await MainActor.run { () -> Void in self?.restoredOn = storeIds }
                 if await MainActor.run(body: { self?.holdRestore == true }) {
                     await withCheckedContinuation { continuation in
                         Task { @MainActor in self?.store = continuation }
@@ -248,6 +250,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
         session.handle(message("restore"))
         await until { !surface.notices.isEmpty }
         XCTAssertEqual(surface.notices, [PaywallNotice.restoreEmpty.text(language: "pt")])
+        XCTAssertEqual(restoredOn, ["pro.month"], "a one-time purchase only counts on the paywall that sells it")
         XCTAssertFalse(surface.dismissed)
         session.handle(message("close"))
         _ = await result.value

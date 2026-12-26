@@ -18,6 +18,9 @@ struct SaleFacts: Equatable {
     var timestamp: TimeInterval?
     /// `price` and `currency` were both reported by the store transaction, not the catalog.
     var priceFromStore = false
+    /// Introductory offer whose price neither the transaction nor the catalog told: the sale
+    /// waits, because the regular price would be wrong.
+    var isPriceMissing = false
     /// Overrides the event type (`renewed`, `refunded`, `canceled`).
     var kind: String?
     /// Who bought, and from which paywall, when known from the purchase that started it.
@@ -65,6 +68,8 @@ struct SaleFacts: Equatable {
             isIntroductory = true
         }
 
+        isPriceMissing = isIntroductory && !isFreeTrial && paid == nil && storeProduct == nil
+
         let transactionCurrency = transaction.currencyIdentifier
         let charged = Self.charge(
             transactionPrice: paid,
@@ -72,7 +77,7 @@ struct SaleFacts: Equatable {
             isFreeTrial: isFreeTrial,
             isIntroductory: isIntroductory,
             introductoryPrice: introPrice,
-            regularPrice: regular,
+            regularPrice: isPriceMissing ? nil : regular,
             catalogCurrency: storeProduct?.priceFormatStyle.currencyCode ?? cached?.currency
         )
         price = charged.price

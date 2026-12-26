@@ -275,6 +275,25 @@ final class PaywalloClientTests: XCTestCase {
         XCTAssertEqual(PaywalloClient.shared.getOfflineQueueSize(), 0)
     }
 
+    // MARK: - a store sheet that never answered does not hold the next user
+
+    func testReset_freesThePurchaseTheStoreNeverAnswered() async throws {
+        try await PaywalloClient.shared.initialize(PaywalloInitConfig(
+            appKey: "pk_test_reset",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+        let iap = try XCTUnwrap(PaywalloClient.shared.iapService)
+        let token = try XCTUnwrap(iap.beginPurchase("pro"))
+        iap.setPurchaseKind(token, isConsumable: false)
+
+        await PaywalloClient.shared.reset()
+
+        XCTAssertNotNil(iap.beginPurchase("pro"))
+    }
+
     // MARK: - reset does not crash before init
 
     func testReset_beforeInit_doesNotCrash() async {

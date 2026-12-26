@@ -38,7 +38,8 @@ enum PaywallPurchaseStatus: String, Equatable {
 struct PresentationDependencies {
     var loadStoreProducts: ([String]) async -> [StoreProductInfo]
     var purchase: (_ storeProductId: String, _ paywallId: String, _ variantId: String) async -> PaywallPurchaseStatus
-    var restore: () async -> Bool
+    /// Takes the store ids this paywall sells.
+    var restore: (Set<String>) async -> Bool
     /// The paywall closed while the purchase was still running.
     var abandonPurchase: () -> Void = {}
     /// Calls back with the store product id of a pending purchase that got approved.
@@ -534,7 +535,7 @@ final class PaywallPresentationSession {
         storeBusy = true
         events.onStoreStart()
         send("restoreState", ["isRestoring": .bool(true)])
-        let restored = await dependencies.restore()
+        let restored = await dependencies.restore(Set(storeIds.values))
         storeBusy = false
         guard outcome == nil else { return }
         if restored { return finish(.restored) }
