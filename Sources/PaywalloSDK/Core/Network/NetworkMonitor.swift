@@ -17,7 +17,7 @@ public enum NetworkState: String, Sendable {
 public final class NetworkMonitor {
     public static let shared = NetworkMonitor()
 
-    private let monitor: NWPathMonitor
+    private var monitor = NWPathMonitor()
     private let monitorQueue = DispatchQueue(label: "com.paywallo.sdk.network", qos: .utility)
     private let lock = NSLock()
     private var listeners: [UUID: NetworkListener] = [:]
@@ -25,9 +25,7 @@ public final class NetworkMonitor {
     private var initialized = false
     private var debug = false
 
-    public init() {
-        self.monitor = NWPathMonitor()
-    }
+    public init() {}
 
     public func initialize() {
         lock.lock()
@@ -36,6 +34,7 @@ public final class NetworkMonitor {
             return
         }
         initialized = true
+        let monitor = self.monitor
         lock.unlock()
 
         monitor.pathUpdateHandler = { [weak self] path in
@@ -138,8 +137,11 @@ public final class NetworkMonitor {
     }
 
     public func dispose() {
-        monitor.cancel()
         lock.lock()
+        monitor.cancel()
+        // A cancelled monitor never reports again: with it, the app that calls `initialize()`
+        // after `fullReset()` would look offline and `PendingRetry` would deliver nothing.
+        monitor = NWPathMonitor()
         listeners.removeAll()
         initialized = false
         currentStatus = .requiresConnection
