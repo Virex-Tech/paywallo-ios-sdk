@@ -37,6 +37,7 @@ public final class PaywalloClient {
     private let placementEngine = PlacementEngine()
     private let paywallPreview = PaywallPreview()
     private var foregroundObserver: NSObjectProtocol?
+    private var activeObserver: NSObjectProtocol?
     /// Read before this launch writes anything: tells a new install from an SDK update.
     private var priorUse: (isNewInstall: Bool, firstSeen: Date?)?
 
@@ -1224,11 +1225,12 @@ public final class PaywalloClient {
 
         #if canImport(UIKit) && canImport(WebKit)
         let presentation = PresentationDependencies(
+            distinctId: { [weak self] in self?.identityManager.getDistinctId() ?? "" },
             loadStoreProducts: { await iap.loadStoreProducts(productIds: $0) },
-            purchase: { [weak self] storeId, paywallId, variantId in
+            purchase: { storeId, paywallId, variantId, buyer in
                 let result = await iap.purchase(
                     productId: storeId,
-                    distinctId: self?.identityManager.getDistinctId(),
+                    distinctId: buyer,
                     paywallId: paywallId,
                     variantId: variantId,
                     needsReceipt: true
@@ -1242,7 +1244,7 @@ public final class PaywalloClient {
                 return await iap.restoresAccess(on: storeIds)
             },
             abandonPurchase: { iap.abandonPurchase() },
-            purchaseReceived: { iap.confirmReceipt($0) },
+            purchaseReceived: { iap.confirmReceipt($0, by: $1) },
             onPurchaseApproved: { iap.onPurchaseApproved($0) },
             track: { [weak self] name, properties in
                 self?.eventBatcher.enqueue(name: name, properties: properties, priority: .critical)
@@ -1255,8 +1257,21 @@ public final class PaywalloClient {
             language: { (Localization.shared.getCurrentLanguage(), Localization.defaultLanguage) }
         )
         let webURL: () -> String? = { [weak api] in api?.getWebUrl() }
+        // Before looking at the state, so the change cannot fall in between.
+        if activeObserver == nil {
+            let engine = placementEngine
+            activeObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { _ in
+                Task { @MainActor in engine.becameActive() }
+            }
+        }
         await MainActor.run { [placementEngine, dependencies] in
-            placementEngine.start(dependencies, presenter: PlacementPresenter(webURL: webURL, dependencies: presentation))
+            placementEngine.start(
+                dependencies,
+                presenter: PlacementPresenter(webURL: webURL, dependencies: presentation),
+                isActive: UIApplication.shared.applicationState == .active
+            )
         }
         if foregroundObserver == nil {
             let engine = placementEngine
@@ -1332,6 +1347,10 @@ public final class PaywalloClient {
         if let foregroundObserver {
             NotificationCenter.default.removeObserver(foregroundObserver)
             self.foregroundObserver = nil
+        }
+        if let activeObserver {
+            NotificationCenter.default.removeObserver(activeObserver)
+            self.activeObserver = nil
         }
         priorUse = nil
 

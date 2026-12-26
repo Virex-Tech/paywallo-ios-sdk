@@ -43,7 +43,7 @@ public final class IAPService: @unchecked Sendable {
     private var inFlight: (token: UUID, productId: String, isConsumable: Bool)?
     /// Consumables whose store call never answered: only they stay closed to a new tap.
     private var abandoned: [UUID: String] = [:]
-    /// Product → consumable shown to a paywall that has not said yet it took it.
+    /// Product and buyer → consumable shown to a paywall that has not said yet it took it.
     private var awaitingReceipt: [String: String] = [:]
     private var debug: Bool
     private(set) var transactionEmitter: TransactionEmitter?
@@ -51,7 +51,7 @@ public final class IAPService: @unchecked Sendable {
     private let retryQueue: PendingRetry
     private(set) var legacyMigration: Task<Void, Never>?
     private let observerLock = NSLock()
-    private var approvalObservers: [UUID: (String) -> Void] = [:]
+    private var approvalObservers: [UUID: (String, String?) -> Void] = [:]
     /// Every recorded sale, renewal or refund: the cached subscription status is stale.
     /// `isSale` is `false` for a refund or cancellation.
     var onSaleSettled: ((_ isSale: Bool) -> Void)?
@@ -98,6 +98,18 @@ public final class IAPService: @unchecked Sendable {
         }
         #endif
         return false
+    }
+
+    /// The store's own copy of a transaction, a `VerifiedTransaction`; `nil` when it has none.
+    var storeTransaction: @Sendable (String) async -> Any? = { id in
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *) {
+            for await result in StoreKit.Transaction.all {
+                if case .verified(let transaction) = result, String(transaction.id) == id { return transaction }
+            }
+        }
+        #endif
+        return nil
     }
 
     // Max retry attempts for loadProducts server enrichment
@@ -156,9 +168,9 @@ public final class IAPService: @unchecked Sendable {
         }
     }
 
-    /// Called with the store product id when a purchase that was pending gets approved.
-    /// Returns an unsubscribe closure.
-    func onPurchaseApproved(_ observer: @escaping (String) -> Void) -> () -> Void {
+    /// Called with the store product id and who bought when a purchase that was pending gets
+    /// approved. Returns an unsubscribe closure.
+    func onPurchaseApproved(_ observer: @escaping (_ productId: String, _ buyer: String?) -> Void) -> () -> Void {
         let id = UUID()
         observerLock.lock()
         approvalObservers[id] = observer
@@ -211,27 +223,36 @@ public final class IAPService: @unchecked Sendable {
         abandoned[token] = nil
     }
 
-    private func awaitReceipt(_ productId: String, _ transactionId: String) {
-        stateLock.lock()
-        defer { stateLock.unlock() }
-        awaitingReceipt[productId] = transactionId
+    private static func receiptKey(_ productId: String, _ buyer: String?) -> String {
+        "\(productId)|\(buyer ?? "")"
     }
 
-    /// The paywall took the purchase of this product. Without this a consumable stays owed.
-    func confirmReceipt(_ productId: String) {
+    private func awaitReceipt(_ productId: String, by buyer: String?, _ transactionId: String) {
         stateLock.lock()
-        let transactionId = awaitingReceipt.removeValue(forKey: productId)
+        defer { stateLock.unlock() }
+        awaitingReceipt[Self.receiptKey(productId, buyer)] = transactionId
+    }
+
+    /// The paywall took what `buyer` paid for this product. Without this a consumable stays owed.
+    func confirmReceipt(_ productId: String, by buyer: String?) {
+        stateLock.lock()
+        let transactionId = awaitingReceipt.removeValue(forKey: Self.receiptKey(productId, buyer))
         stateLock.unlock()
         if let transactionId { ledger.markDelivered(transactionId) }
     }
 
     /// The answer of `purchase()` is the delivery, except to a paywall, which may be gone.
-    private func handOver(_ productId: String, _ transactionId: String, needsReceipt: Bool) {
+    private func handOver(_ result: PurchaseResult, to buyer: String?, needsReceipt: Bool) -> PurchaseResult {
+        guard let paid = result.purchase else { return result }
         if needsReceipt {
-            awaitReceipt(productId, transactionId)
-        } else {
-            ledger.markDelivered(transactionId)
+            awaitReceipt(paid.productId, by: buyer, paid.transactionId)
+            return result
         }
+        // The screen that called is gone. Not a success, or a caller that still reads the answer
+        // would deliver what the next tap gets.
+        if Task.isCancelled, ledger.isOwed(paid.transactionId) { return PurchaseResult(success: false, pending: true) }
+        ledger.markDelivered(paid.transactionId)
+        return result
     }
 
     /// The paywall gave up on the running purchase, whose store call may never answer. The
@@ -258,7 +279,7 @@ public final class IAPService: @unchecked Sendable {
         #endif
     }
 
-    private func currentApprovalObservers() -> [(String) -> Void] {
+    private func currentApprovalObservers() -> [(String, String?) -> Void] {
         observerLock.lock()
         defer { observerLock.unlock() }
         return Array(approvalObservers.values)
@@ -362,7 +383,8 @@ public final class IAPService: @unchecked Sendable {
     /// 4. Emit `transaction {completed | trial_started}` and finish
     ///
     /// A pending purchase (Ask to Buy) returns `pending: true` without error and emits nothing; its
-    /// approval arrives later through `Transaction.updates`.
+    /// approval arrives later through `Transaction.updates`. So does a consumable paid after the
+    /// calling task was cancelled: the next purchase of the same product hands it over.
     public func purchase(
         productId: String,
         distinctId: String?,
@@ -387,20 +409,23 @@ public final class IAPService: @unchecked Sendable {
         // Paid before and never handed over: the sheet would charge it again. The sale goes
         // out on its own; the signed receipt is not kept.
         if let paid = ledger.owed(productId, to: buyer) {
-            handOver(productId, paid.transactionId, needsReceipt: needsReceipt)
-            return PurchaseResult(success: true, purchase: Purchase(
+            let result = PurchaseResult(success: true, purchase: Purchase(
                 productId: productId, transactionId: paid.transactionId, transactionDate: paid.purchasedAt,
                 receipt: "", platform: .ios
             ))
+            return handOver(result, to: buyer, needsReceipt: needsReceipt)
         }
         transactionEmitter?.emitCheckoutStarted(productId: productId)
 
         #if canImport(StoreKit)
         if #available(iOS 15.0, macOS 12.0, *) {
-            return await performStoreKitPurchase(
-                token: token, productId: productId, tappedBy: buyer, paywallId: paywallId, variantId: variantId,
-                needsReceipt: needsReceipt
-            )
+            // In its own task: the sheet stays open, and may charge, after the caller is cancelled.
+            let result = await Task {
+                await self.performStoreKitPurchase(
+                    token: token, productId: productId, tappedBy: buyer, paywallId: paywallId, variantId: variantId
+                )
+            }.value
+            return handOver(result, to: buyer, needsReceipt: needsReceipt)
         } else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.storeNotAvailable)
             transactionEmitter?.emitTransactionFailed(productId: productId, error: error.message, paywallId: paywallId)
@@ -433,8 +458,7 @@ public final class IAPService: @unchecked Sendable {
         productId: String,
         tappedBy: String?,
         paywallId: String?,
-        variantId: String?,
-        needsReceipt: Bool
+        variantId: String?
     ) async -> PurchaseResult {
         // Find StoreKit product
         let found: Any?
@@ -515,15 +539,12 @@ public final class IAPService: @unchecked Sendable {
         if !isNewSale { ledger.closeAttempt(productId, attempt) }
         // The store hands back a consumable still open in place of a new one. Approved while this
         // sheet was open, it is the answer to it.
-        if transaction.isConsumable {
-            if before.delivered.contains(sale.transactionId)
-                || ledger.isOwed(sale.transactionId, toOtherThan: distinctId) {
-                let error = PurchaseErrorFactory.create(
-                    PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
-                )
-                return failed(error, productId: productId, paywallId: paywallId, attempt: attempt)
-            }
-            handOver(productId, sale.transactionId, needsReceipt: needsReceipt)
+        if transaction.isConsumable, before.delivered.contains(sale.transactionId)
+            || ledger.isOwed(sale.transactionId, toOtherThan: distinctId) {
+            let error = PurchaseErrorFactory.create(
+                PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
+            )
+            return failed(error, productId: productId, paywallId: paywallId, attempt: attempt)
         }
 
         var result = PurchaseResult(success: true, purchase: purchase)
@@ -711,12 +732,26 @@ public final class IAPService: @unchecked Sendable {
     }
 
     func migrateLegacyValidations() async {
-        await LegacyValidationMigration.run(queue: retryQueue, ledger: ledger) { sale in
+        #if canImport(StoreKit)
+        guard #available(iOS 15.0, macOS 12.0, *) else { return }
+        await LegacyValidationMigration.run(
+            queue: retryQueue, ledger: ledger, confirmed: { await self.confirmed($0) }
+        ) { sale in
             await transactionEmitter?.emitSale(sale, paywallId: nil, variantId: nil) ?? false
         }
+        #endif
     }
 
     #if canImport(StoreKit)
+    @available(iOS 15.0, macOS 12.0, *)
+    private func confirmed(_ transactionId: String) async -> IncomingTransaction? {
+        let box = DeadlineBox<Any>()
+        let lookup = storeTransaction
+        await withDeadline(timeoutMs: Self.catalogTimeoutMs) { box.value = await lookup(transactionId) }
+        guard let transaction = box.value as? any VerifiedTransaction else { return nil }
+        return incoming(transaction, type: .renewed)
+    }
+
     private func handle(_ update: TransactionUpdate) async {
         guard #available(iOS 15.0, macOS 12.0, *), let transaction = update.transaction else { return }
         await process(incoming(transaction, type: update.updateType))
@@ -816,11 +851,13 @@ public final class IAPService: @unchecked Sendable {
                 ledger.releaseIntent(update.transactionId)
                 return
             }
-            if intent != nil {
+            if let intent {
                 ledger.clearIntent(update.productId)
-                // The open paywall may be of another product: it is delivered when it says so.
-                if update.isConsumable { awaitReceipt(update.productId, update.transactionId) }
-                currentApprovalObservers().forEach { $0(update.productId) }
+                // The open paywall may be of another product or user: it is delivered when it says so.
+                if update.isConsumable {
+                    awaitReceipt(update.productId, by: intent.distinctId, update.transactionId)
+                }
+                currentApprovalObservers().forEach { $0(update.productId, intent.distinctId) }
             }
             if update.type == .renewed { return }
         }

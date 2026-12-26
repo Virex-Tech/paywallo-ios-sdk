@@ -198,10 +198,10 @@ final class FlowPresenter: PlacementPresenting {
                 try? await Task.sleep(nanoseconds: 3_000_000_000)
                 return []
             },
-            purchase: { _, _, _ in await store.purchase() },
+            purchase: { _, _, _, _ in await store.purchase() },
             restore: { _ in await store.restore() },
             onPurchaseApproved: { observer in
-                MainActor.assertOnMain { store.approve = observer }
+                MainActor.assertOnMain { store.approve = { observer($0, "") } }
                 return { MainActor.assertOnMain { store.approve = nil } }
             },
             track: { [weak self] name, properties in

@@ -24,6 +24,9 @@ final class PaywallPresentationSessionTests: XCTestCase {
     private var problems: [String] = []
     private var bought: [String] = []
     private var approve: ((String) -> Void)?
+    private var approveAs: ((String, String?) -> Void)?
+    private var user = ""
+    private var receivedFrom: [String?] = []
     private var purchaseStatus = PaywallPurchaseStatus.purchased
     private var restores = false
     private var restoredOn: Set<String>?
@@ -63,7 +66,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
                     currency: "BRL", localizedPrice: "R$ 10", type: .subscription, freeTrialPeriod: "7 dias"
                 ), isEligibleForIntro: true)]
             },
-            purchase: { [weak self] storeId, _, _ in
+            purchase: { [weak self] storeId, _, _, _ in
                 if await MainActor.run(body: { self?.holdPurchase == true }) {
                     await withCheckedContinuation { continuation in
                         Task { @MainActor in self?.store = continuation }
@@ -84,7 +87,10 @@ final class PaywallPresentationSessionTests: XCTestCase {
                 return restores
             },
             onPurchaseApproved: { [weak self] observer in
-                MainActor.assertOnMain { self?.approve = observer }
+                MainActor.assertOnMain {
+                    self?.approve = { observer($0, "") }
+                    self?.approveAs = observer
+                }
                 return {}
             },
             track: { [weak self] name, properties in
@@ -97,8 +103,16 @@ final class PaywallPresentationSessionTests: XCTestCase {
         dependencies.abandonPurchase = { [weak self] in
             MainActor.assertOnMain { self?.abandoned += 1 }
         }
-        dependencies.purchaseReceived = { [weak self] storeId in
-            MainActor.assertOnMain { self?.received.append(storeId) }
+        dependencies.purchaseReceived = { [weak self] storeId, buyer in
+            MainActor.assertOnMain {
+                self?.received.append(storeId)
+                self?.receivedFrom.append(buyer)
+            }
+        }
+        dependencies.distinctId = { [weak self] in
+            var id = ""
+            MainActor.assertOnMain { id = self?.user ?? "" }
+            return id
         }
         var events = PresentEvents(
             onVisible: {}, onCustomAction: { _ in }, onCustomPlacement: { _, _ in },
@@ -190,6 +204,52 @@ final class PaywallPresentationSessionTests: XCTestCase {
         let outcome = await result.value
         XCTAssertEqual(outcome, .purchased)
         XCTAssertEqual(received, ["pro.month"])
+    }
+
+    /// Ask to Buy of a user, approved after `reset()` over the paywall of the next one.
+    func testTheApprovalOfAnotherUserDoesNotCloseThisPaywall() async {
+        user = "b"
+        purchaseStatus = .cancelled
+        let (session, result) = start()
+        await open(session)
+        session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+        await until { surface.scripts.last?.contains("\"outcome\"") == true }
+
+        approveAs?("pro.month", "a")
+        try? await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertFalse(surface.dismissed)
+        XCTAssertTrue(received.isEmpty)
+
+        approveAs?("pro.month", "b")
+        let outcome = await result.value
+        XCTAssertEqual(outcome, .purchased)
+        XCTAssertEqual(receivedFrom, ["b"])
+    }
+
+    /// The id changes with the paywall open, with or without another tap after it.
+    func testTheSamePaywallClosesAfterTheIdChanges() async {
+        for tapsAgain in [false, true] {
+            surface = FakeSurface()
+            receivedFrom = []
+            user = "a"
+            purchaseStatus = .pending
+            let (session, result) = start()
+            await open(session)
+            session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+            await until { surface.notices.count == 1 }
+            user = "b"
+            if tapsAgain {
+                purchaseStatus = .cancelled
+                session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
+                await until { surface.scripts.last?.contains("\"cancelled\"") == true }
+            }
+
+            approveAs?("pro.month", "a")
+
+            let outcome = await result.value
+            XCTAssertEqual(outcome, .purchased)
+            XCTAssertEqual(receivedFrom, ["a"])
+        }
     }
 
     func testAChargeAfterACancelClosesAsPurchased() async {

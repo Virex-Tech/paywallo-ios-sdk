@@ -45,6 +45,8 @@ final class PlacementEngine {
     private static let serverTimeoutMs = 2000
     private static let assignmentsPath = "/sdk/v2/paywall-assignments"
     private static let maxAssignmentBatch = 50
+    /// Of someone opening the app.
+    private static let openingPlacements: Set<String> = ["app_install", "app_launch", "session_start"]
 
     private let readyTimeoutMs: Int
     private let loadTimeoutMs: Int
@@ -60,6 +62,13 @@ final class PlacementEngine {
     private var busy = false
     private var initialRefresh: Task<Void, Never>?
     private var isStarted = false
+    /// The app was on screen at least once: a silent push, a background task or prewarming starts
+    /// the process without it.
+    private var wasActive = false
+    /// Opening placements waiting for that.
+    private var held: [String] = []
+    /// When a `session_start` that waited went out: the session may announce the same opening again.
+    private var sessionReleasedAt: Date?
     private var startWaiters: [UUID: CheckedContinuation<Bool, Never>] = [:]
     /// Tail of the serial queue of decisions.
     private var queue: Task<Void, Never>?
@@ -72,8 +81,9 @@ final class PlacementEngine {
     // MARK: - Lifecycle
 
     /// Called by the SDK init. Never throws nor blocks it.
-    func start(_ dependencies: PlacementDependencies, presenter: PlacementPresenting?) {
+    func start(_ dependencies: PlacementDependencies, presenter: PlacementPresenting?, isActive: Bool = true) {
         guard runtime == nil else { return }
+        if isActive { wasActive = true }
         let runtime = PlacementRuntime(
             dependencies: dependencies,
             config: PlacementConfigClient(api: dependencies.api, storage: dependencies.storage),
@@ -132,6 +142,9 @@ final class PlacementEngine {
         startWaiters.values.forEach { $0.resume(returning: false) }
         startWaiters = [:]
         pendingAutomatic = []
+        held = []
+        sessionReleasedAt = nil
+        wasActive = false
         runtime = nil
         presenter = nil
         session = nil
@@ -154,6 +167,15 @@ final class PlacementEngine {
         }
         guard await waitForStart() else { return }
         runtime?.store.clear()
+    }
+
+    /// The app is on screen and takes touches.
+    func becameActive() {
+        guard !wasActive else { return }
+        wasActive = true
+        held.forEach { enqueueAutomatic($0) }
+        if held.contains("session_start") { sessionReleasedAt = Date() }
+        held = []
     }
 
     /// The app came back to the foreground.
@@ -189,6 +211,14 @@ final class PlacementEngine {
 
     @discardableResult
     private func enqueueAutomatic(_ placement: String, params: [String: JSONValue] = [:]) -> Task<Void, Never> {
+        if !wasActive, Self.openingPlacements.contains(placement) {
+            if !held.contains(placement) { held.append(placement) }
+            return Task {}
+        }
+        if placement == "session_start", let releasedAt = sessionReleasedAt {
+            sessionReleasedAt = nil
+            if Date().timeIntervalSince(releasedAt) < 10 { return Task {} }
+        }
         let call = PlacementCall(placement: placement, params: params)
         // With a cached config it decides right away; without one it waits for the network
         // aside, so it does not hold the app's own calls.

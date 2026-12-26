@@ -207,6 +207,10 @@ final class PurchaseLedger: @unchecked Sendable {
         }
     }
 
+    func isOwed(_ transactionId: String) -> Bool {
+        locked { state.owed?.contains { $0.transactionId == transactionId } ?? false }
+    }
+
     func isOwed(_ transactionId: String, toOtherThan distinctId: String?) -> Bool {
         locked {
             (state.owed ?? []).contains {

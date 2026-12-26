@@ -36,16 +36,20 @@ enum PaywallPurchaseStatus: String, Equatable {
 
 /// What one presentation needs from the SDK and the system.
 struct PresentationDependencies {
+    /// Who uses the app now.
+    var distinctId: () -> String = { "" }
     var loadStoreProducts: ([String]) async -> [StoreProductInfo]
-    var purchase: (_ storeProductId: String, _ paywallId: String, _ variantId: String) async -> PaywallPurchaseStatus
+    var purchase: (
+        _ storeProductId: String, _ paywallId: String, _ variantId: String, _ buyer: String
+    ) async -> PaywallPurchaseStatus
     /// Takes the store ids this paywall sells.
     var restore: (Set<String>) async -> Bool
     /// The paywall closed while the purchase was still running.
     var abandonPurchase: () -> Void = {}
     /// The paywall was still there to take the paid product. Otherwise the next tap gets it.
-    var purchaseReceived: (_ storeProductId: String) -> Void = { _ in }
-    /// Calls back with the store product id of a pending purchase that got approved.
-    var onPurchaseApproved: (@escaping (String) -> Void) -> () -> Void
+    var purchaseReceived: (_ storeProductId: String, _ buyer: String?) -> Void = { _, _ in }
+    /// Calls back with the store product id and the buyer of a pending purchase that got approved.
+    var onPurchaseApproved: (@escaping (_ storeProductId: String, _ buyer: String?) -> Void) -> () -> Void
     var track: (String, [String: AnyCodable]) -> Void
     var openURL: @MainActor (_ url: String, _ inApp: Bool) -> Void = { _, _ in }
     var haptic: @MainActor (String) -> Void = { _ in }
@@ -70,12 +74,16 @@ final class PaywallPresentationSession {
     private final class Attempt {
         let productId: String
         let closeOnSuccess: Bool
+        /// Who tapped it here: the id may change with the paywall open. The approval of a purchase
+        /// anyone else left pending is not of this paywall.
+        let buyers: Set<String>
         /// Already settled as paid: what the store answers later does not count.
         var approved = false
 
-        init(productId: String, closeOnSuccess: Bool) {
+        init(productId: String, closeOnSuccess: Bool, buyers: Set<String>) {
             self.productId = productId
             self.closeOnSuccess = closeOnSuccess
+            self.buyers = buyers
         }
     }
 
@@ -160,7 +168,9 @@ final class PaywallPresentationSession {
         }
         startLoadTimer()
         if let storeId = request.awaitedProductId {
-            watchApproval(storeId, Attempt(productId: storeId, closeOnSuccess: true))
+            watchApproval(
+                storeId, Attempt(productId: storeId, closeOnSuccess: true, buyers: [dependencies.distinctId()])
+            )
         }
     }
 
@@ -488,19 +498,21 @@ final class PaywallPresentationSession {
         let number = lastAttempt
         events.onStoreStart()
         send("purchaseState", ["isPurchasing": .bool(true)])
-        let entry = Attempt(productId: productId, closeOnSuccess: closeOnSuccess)
         let storeId = storeIds[productId]
+        let buyer = dependencies.distinctId()
+        let earlier = storeId.flatMap { attempts[$0]?.buyers } ?? []
+        let entry = Attempt(productId: productId, closeOnSuccess: closeOnSuccess, buyers: earlier.union([buyer]))
         var status = PaywallPurchaseStatus.failed
         if let storeId {
             // Before the store: the approval may arrive ahead of the answer.
             watchApproval(storeId, entry)
-            status = await dependencies.purchase(storeId, request.paywallId, request.tracking.variantId)
+            status = await dependencies.purchase(storeId, request.paywallId, request.tracking.variantId, buyer)
         }
         storeBusy = false
         isPurchasing = false
         guard outcome == nil else { return }
         if entry.approved { return resumeClose() }
-        if let storeId, status == .purchased || status == .restored { dependencies.purchaseReceived(storeId) }
+        if let storeId, status == .purchased || status == .restored { dependencies.purchaseReceived(storeId, buyer) }
         // Same as a restore: closes even with `closeOnSuccess: false`.
         if status == .restored { return finish(.restored) }
         if status == .purchased {
@@ -557,14 +569,14 @@ final class PaywallPresentationSession {
     private func watchApproval(_ storeId: String, _ entry: Attempt) {
         attempts[storeId] = entry
         guard stopWatching == nil else { return }
-        stopWatching = dependencies.onPurchaseApproved { [weak self] approved in
-            Task { @MainActor in self?.approve(approved) }
+        stopWatching = dependencies.onPurchaseApproved { [weak self] approved, buyer in
+            Task { @MainActor in self?.approve(approved, by: buyer) }
         }
     }
 
     /// Paid after "pending", "cancelled" or an error: same as a normal purchase.
-    private func approve(_ storeId: String) {
-        guard let entry = attempts[storeId], !entry.approved else { return }
+    private func approve(_ storeId: String, by buyer: String?) {
+        guard let entry = attempts[storeId], !entry.approved, entry.buyers.contains(buyer ?? "") else { return }
         if outcome != nil {
             // Paid with the survey of who gave up on screen: it leaves, and no exit offer.
             guard survey?.showOn == .close else { return }
@@ -573,7 +585,7 @@ final class PaywallPresentationSession {
             return leave()
         }
         entry.approved = true
-        dependencies.purchaseReceived(storeId)
+        dependencies.purchaseReceived(storeId, buyer)
         if entry.closeOnSuccess { return finish(.purchased) }
         stayOpen(entry.productId)
     }

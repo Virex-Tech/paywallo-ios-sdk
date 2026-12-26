@@ -131,6 +131,7 @@ final class PlacementEngineTests: XCTestCase {
         newInstall: Bool = false,
         readyTimeoutMs: Int = 2000,
         loadTimeoutMs: Int = 10_000,
+        isActive: Bool = true,
         configure: (inout PlacementDependencies) -> Void = { _ in }
     ) -> PlacementEngine {
         let session = URLSessionConfiguration.ephemeral
@@ -152,7 +153,7 @@ final class PlacementEngineTests: XCTestCase {
         dependencies.isNewInstall = { newInstall }
         configure(&dependencies)
         let engine = PlacementEngine(readyTimeoutMs: readyTimeoutMs, loadTimeoutMs: loadTimeoutMs)
-        engine.start(dependencies, presenter: presenter)
+        engine.start(dependencies, presenter: presenter, isActive: isActive)
         return engine
     }
 
@@ -557,6 +558,34 @@ final class PlacementEngineTests: XCTestCase {
         await register(engine)
 
         XCTAssertEqual(presenter.presented.count, 1)
+    }
+
+    // MARK: - Opened in the background
+
+    func testOpeningPlacementsWaitForTheFirstScreen() async {
+        serve(config(placement: "app_launch"))
+        let engine = makeEngine(newInstall: true, isActive: false)
+        engine.fire("session_start")
+        engine.fire("session_start")
+        await engine.preload(nil)
+        // What the app itself asks for does not wait.
+        await register(engine, "other")
+        XCTAssertEqual(results, ["skip:placement_not_found", "feature"])
+        await pause(50)
+        XCTAssertTrue(presenter.presented.isEmpty)
+        let opening = ["app_install", "app_launch", "session_start"]
+        func totals() -> [Int?] { opening.map { engine.runtime?.store.state.occurrences[$0]?.total } }
+        XCTAssertEqual(totals(), [nil, nil, nil])
+
+        engine.becameActive()
+        engine.becameActive()
+        // The session announces the same opening a moment later.
+        engine.fire("session_start")
+        for _ in 0..<400 where presenter.presented.isEmpty || totals().contains(nil) { await pause(5) }
+        await pause(50)
+
+        XCTAssertEqual(presenter.presented.map(\.tracking.placement), ["app_launch"])
+        XCTAssertEqual(totals(), [1, 1, 1])
     }
 
     // MARK: - Without a cached config

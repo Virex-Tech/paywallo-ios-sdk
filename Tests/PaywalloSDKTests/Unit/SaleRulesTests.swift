@@ -70,7 +70,7 @@ private final class Counter: @unchecked Sendable {
     }
 }
 
-private struct FakeTransaction: VerifiedTransaction {
+struct FakeTransaction: VerifiedTransaction {
     var id: UInt64 = 2
     var originalID: UInt64 = 2
     var productID = "p"
@@ -119,9 +119,12 @@ final class SaleRulesTests: XCTestCase {
         try await super.tearDown()
     }
 
-    private func makeService(queue: PendingRetry? = nil) -> IAPService {
+    private func makeService(queue: PendingRetry? = nil, store: [FakeTransaction] = []) -> IAPService {
         let api = ApiClient(serverUrl: "https://api.test.com", appKey: "pk_test_key")
         let service = IAPService(apiClient: api, debug: false, ledger: ledger, retryQueue: queue ?? self.queue)
+        // Before the emitter, which starts the migration of the old queue.
+        service.productLookup = { _ in [] }
+        service.storeTransaction = { id in store.first { String($0.id) == id } }
         service.setTransactionEmitter(
             TransactionEmitter(batcher: spy, productProvider: { _ in nil }, distinctIdProvider: { "current" })
         )
@@ -219,7 +222,7 @@ final class SaleRulesTests: XCTestCase {
             PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled), productId: "p", paywallId: nil
         )
         var approved: [String] = []
-        let stop = service.onPurchaseApproved { approved.append($0) }
+        let stop = service.onPurchaseApproved { productId, _ in approved.append(productId) }
         defer { stop() }
 
         await service.process(delivery("t1"))
@@ -262,7 +265,7 @@ final class SaleRulesTests: XCTestCase {
 
         let token = UUID()
         var approved: [String] = []
-        let stop = service.onPurchaseApproved { approved.append($0) }
+        let stop = service.onPurchaseApproved { productId, _ in approved.append(productId) }
         defer { stop() }
 
         await service.process(delivery("t1", token: token))
@@ -309,37 +312,40 @@ final class SaleRulesTests: XCTestCase {
     func testARedeliveryWaitsForTheSaleOfTheOldQueue() async throws {
         let slow = SlowStorage(service: suite, defaults: UserDefaults(suiteName: suite)!)
         let body = try JSONSerialization.data(withJSONObject: [
-            "product_id": "p", "transaction_id": "t1", "price_local": 9.9, "currency": "BRL",
+            "product_id": "p", "transaction_id": "1", "price_local": 9.9, "currency": "BRL",
             "distinct_id": "old-buyer",
         ])
         await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
-        let service = makeService(queue: PendingRetry(storage: slow, storageKey: "pending"))
+        let service = makeService(
+            queue: PendingRetry(storage: slow, storageKey: "pending"), store: [FakeTransaction(id: 1, originalID: 1)]
+        )
 
-        await service.process(delivery("t1"))
+        await service.process(delivery("1"))
 
-        XCTAssertEqual(spy.sent, ["t1:completed:old-buyer"])
+        XCTAssertEqual(spy.sent, ["1:completed:old-buyer"])
         XCTAssertEqual(finished.value, 1)
     }
 
     // MARK: - The old queue
 
-    private func legacy(_ id: String, price: Double, _ signed: [String: Any]) async throws {
-        var signed = signed
-        signed["transactionId"] = id
-        let payload = try JSONSerialization.data(withJSONObject: signed).base64EncodedString()
-        // What the old `restore()` queued: no paywall.
-        let body = try JSONSerialization.data(withJSONObject: [
-            "product_id": "p", "transaction_id": id, "price_local": price, "currency": "USD",
-            "receipt_data": "e30.\(payload).sig", "distinct_id": "restored",
-        ])
-        await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+    private func migrate(_ transactions: [FakeTransaction], price: Double = 0) async throws {
+        service = makeService(store: transactions)
+        await service.legacyMigration?.value
+        for transaction in transactions {
+            // What the old `restore()` queued: no paywall.
+            let body = try JSONSerialization.data(withJSONObject: [
+                "product_id": "p", "transaction_id": String(transaction.id), "price_local": price, "currency": "USD",
+                "distinct_id": "restored",
+            ])
+            await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+        }
+        await service.migrateLegacyValidations()
     }
 
     func testAnOldRenewalGoesOutAsRenewed() async throws {
-        try await legacy("7", price: 0, ["transactionReason": "RENEWAL", "price": 9900, "currency": "BRL"])
-        try await legacy("8", price: 0, ["originalTransactionId": "1", "price": 9900, "currency": "BRL"])
-
-        await service.migrateLegacyValidations()
+        try await migrate(
+            [FakeTransaction(id: 7, originalID: 1, isRenewalReason: true), FakeTransaction(id: 8, originalID: 1)], price: 9.9
+        )
 
         XCTAssertEqual(spy.sent, ["7:renewed:restored", "8:renewed:restored"])
         XCTAssertFalse(ledger.isOwned("7"))
@@ -347,18 +353,14 @@ final class SaleRulesTests: XCTestCase {
     }
 
     func testARestoredPurchaseIsNotTakenAsOurs() async throws {
-        try await legacy("7", price: 0, ["transactionReason": "PURCHASE", "price": 9900, "currency": "BRL"])
-
-        await service.migrateLegacyValidations()
+        try await migrate([FakeTransaction(id: 7, originalID: 1, isRenewalReason: false)])
 
         XCTAssertEqual(spy.sent, ["7:completed:restored"])
         XCTAssertFalse(ledger.isOwned("7"))
     }
 
     func testAZeroThatIsNotATrialIsDropped() async throws {
-        try await legacy("7", price: 0, [:])
-
-        await service.migrateLegacyValidations()
+        try await migrate([FakeTransaction(id: 7, originalID: 7, price: 0)], price: 9.9)
 
         XCTAssertTrue(spy.sent.isEmpty)
         let left = await queue.size()
@@ -967,9 +969,9 @@ final class SaleRulesTests: XCTestCase {
             let transaction = FakeTransaction(id: id, originalID: id, isConsumable: isConsumable)
             var approved: [String] = []
             let service = service!
-            let stop = service.onPurchaseApproved {
-                approved.append($0)
-                service.confirmReceipt($0)
+            let stop = service.onPurchaseApproved { productId, buyer in
+                approved.append(productId)
+                service.confirmReceipt(productId, by: buyer)
             }
             defer { stop() }
             await service.process(service.incoming(transaction, type: .renewed))
@@ -1022,7 +1024,7 @@ final class SaleRulesTests: XCTestCase {
             XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
             XCTAssertEqual(spy.sent, ["\(paid.id):completed:buyer"])
 
-            service.confirmReceipt("p")
+            service.confirmReceipt("p", by: "buyer")
             relaunch()
             let another = await buy(coins(), during: { opened.add() })
             XCTAssertEqual(opened.value, 1, "delivered once")
@@ -1049,7 +1051,7 @@ final class SaleRulesTests: XCTestCase {
         open(daysAgo: 0, pending: true)
         let paid = coins()
         // The open paywall sells something else.
-        let stop = service.onPurchaseApproved { _ in }
+        let stop = service.onPurchaseApproved { _, _ in }
         await service.process(service.incoming(paid, type: .renewed))
         stop()
 
@@ -1058,6 +1060,51 @@ final class SaleRulesTests: XCTestCase {
         let next = await cancel("p", by: "buyer")
 
         XCTAssertTrue(next.success)
+        XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+    }
+
+    /// The task of the screen that called `purchase()` was cancelled with the sheet open.
+    func testAConsumablePaidWithTheCallerGoneReachesTheNextTapOnce() async {
+        let paid = coins()
+        let opened = Counter()
+        let service = service!
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in
+            opened.add()
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            return (paid, "jws")
+        }
+        let screen = Task { await service.purchase(productId: "p", distinctId: "buyer") }
+        for _ in 0..<200 where opened.value == 0 { try? await Task.sleep(nanoseconds: 5_000_000) }
+        screen.cancel()
+        let gone = await screen.value
+        XCTAssertFalse(gone.success, "nobody took it")
+        XCTAssertTrue(gone.pending)
+        XCTAssertEqual(spy.sent, ["\(paid.id):completed:buyer"])
+        relaunch()
+
+        let next = await buy(coins(), during: { opened.add() })
+
+        XCTAssertEqual(opened.value, 1, "charged again")
+        XCTAssertEqual(PaywallPurchaseStatus(next), .purchased)
+        XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+        let another = await buy(coins(), during: { opened.add() })
+        XCTAssertEqual(opened.value, 2, "delivered once")
+        XCTAssertNotEqual(another.purchase?.transactionId, String(paid.id))
+    }
+
+    func testTheReceiptOfAnotherUserDoesNotSpendAPaidConsumable() async {
+        open(daysAgo: 0, pending: true)
+        let paid = coins()
+        var buyers: [String?] = []
+        let stop = service.onPurchaseApproved { _, buyer in buyers.append(buyer) }
+        await service.process(service.incoming(paid, type: .renewed))
+        stop()
+        XCTAssertEqual(buyers, ["buyer"])
+
+        service.confirmReceipt("p", by: "someone else")
+        let next = await cancel("p", by: "buyer")
+
         XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
     }
 

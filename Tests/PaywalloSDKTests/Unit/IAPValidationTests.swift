@@ -1,3 +1,4 @@
+import StoreKit
 import XCTest
 @testable import PaywalloSDK
 
@@ -39,6 +40,7 @@ final class IAPValidationTests: XCTestCase {
         service = makeService()
         // The startup migration must not race the items a test queues.
         await service.legacyMigration?.value
+        confirm(service, [])
     }
 
     override func tearDown() async throws {
@@ -55,19 +57,16 @@ final class IAPValidationTests: XCTestCase {
         return service
     }
 
-    private func jws(_ payload: [String: Any]) -> String {
-        let data = try! JSONSerialization.data(withJSONObject: payload)
-        let body = data.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-        return "eyJhbGciOiJFUzI1NiJ9.\(body).sig"
+    /// What the store has.
+    private func confirm(_ service: IAPService, _ transactions: [FakeTransaction]) {
+        service.productLookup = { _ in [] }
+        service.storeTransaction = { id in transactions.first { String($0.id) == id } }
     }
 
-    private func legacyBody(_ transactionId: String, receipt: String = "jws_blob") -> Data {
+    private func legacyBody(_ transactionId: String) -> Data {
         try! JSONSerialization.data(withJSONObject: [
             "platform": "ios",
-            "receipt_data": receipt,
+            "receipt_data": "jws_blob",
             "product_id": "com.test.pro",
             "transaction_id": transactionId,
             "price_local": 9.99,
@@ -158,24 +157,47 @@ final class IAPValidationTests: XCTestCase {
     // MARK: - Old validation queue
 
     func testMigration_turnsQueuedAndDeadLetterValidationsIntoSales() async {
-        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("t1"), headers: [:])
-        let dead = await queue.save(url: "/sdk/purchases/validate", body: legacyBody("t2"), headers: [:])
+        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("1"), headers: [:])
+        let dead = await queue.save(url: "/sdk/purchases/validate", body: legacyBody("2"), headers: [:])
         await queue.markDeadLetter(dead!)
         await queue.save(url: "/sdk/ingest/batch", body: Data("{}".utf8), headers: [:])
+        confirm(service, [1, 2].map {
+            FakeTransaction(id: $0, originalID: $0, productID: "store.pro", price: 4.5, currencyIdentifier: "USD")
+        })
 
         await service.migrateLegacyValidations()
 
-        XCTAssertEqual(spy.calls.compactMap { $0.properties["tx_id"]?.value as? String }.sorted(), ["t1", "t2"])
-        XCTAssertEqual(value("amount"), 9.99)
-        XCTAssertEqual(value("currency"), "BRL")
+        XCTAssertEqual(spy.calls.compactMap { $0.properties["tx_id"]?.value as? String }.sorted(), ["1", "2"])
+        // The store's, not the stored ones.
+        XCTAssertEqual(value("product_id"), "store.pro")
+        XCTAssertEqual(value("amount"), 4.5)
+        XCTAssertEqual(value("currency"), "USD")
         let left = await queue.snapshot()
         XCTAssertEqual(left.map(\.url), ["/sdk/ingest/batch"])
-        XCTAssertTrue(ledger.wasEmitted("t1"), "the redelivered transaction must be finished")
+        XCTAssertTrue(ledger.wasEmitted("1"), "the redelivered transaction must be finished")
     }
 
-    func testMigration_readsTrialAndDateFromTheSignedTransaction() async {
-        let receipt = jws(["price": 0, "offerDiscountType": "FREE_TRIAL", "purchaseDate": 1_700_000_000_000])
-        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("t1", receipt: receipt), headers: [:])
+    func testMigration_whatTheStoreDoesNotConfirmIsNotASale() async {
+        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("1"), headers: [:])
+
+        await service.migrateLegacyValidations()
+
+        XCTAssertTrue(spy.calls.isEmpty)
+        XCTAssertFalse(ledger.isOwned("1"))
+        let left = await queue.size()
+        XCTAssertEqual(left, 1, "waits for the next launch")
+    }
+
+    func testMigration_readsTrialAndDateFromTheStore() async {
+        var trial = FakeTransaction(
+            id: 1, originalID: 1, purchaseDate: Date(timeIntervalSince1970: 1_700_000_000), price: 0,
+            appliedOfferType: .introductory
+        )
+        if #available(iOS 17.2, macOS 14.2, *) {
+            trial.offerPaymentMode = StoreKit.Transaction.Offer.PaymentMode.freeTrial.rawValue
+        }
+        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("1"), headers: [:])
+        confirm(service, [trial])
 
         await service.migrateLegacyValidations()
         await service.migrateLegacyValidations()
@@ -183,7 +205,6 @@ final class IAPValidationTests: XCTestCase {
         XCTAssertEqual(spy.calls.count, 1)
         XCTAssertEqual(value("type"), "trial_started")
         XCTAssertEqual(value("amount"), 0.0)
-        XCTAssertEqual(value("full_price"), 9.99)
         XCTAssertEqual(spy.calls[0].timestamp, 1_700_000_000_000)
     }
 
@@ -201,7 +222,8 @@ final class IAPValidationTests: XCTestCase {
     func testMigration_withoutDistinctId_keepsTheItem() async {
         let anonymous = makeService(distinctId: "")
         await anonymous.legacyMigration?.value
-        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("t1"), headers: [:])
+        await queue.save(url: "/sdk/purchases/validate", body: legacyBody("1"), headers: [:])
+        confirm(anonymous, [FakeTransaction(id: 1, originalID: 1)])
 
         await anonymous.migrateLegacyValidations()
 

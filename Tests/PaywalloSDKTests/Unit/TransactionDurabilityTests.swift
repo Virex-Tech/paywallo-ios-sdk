@@ -1,3 +1,4 @@
+import StoreKit
 import XCTest
 @testable import PaywalloSDK
 
@@ -177,7 +178,7 @@ final class TransactionDurabilityTests: XCTestCase {
         ledger.recordIntent("p", distinctId: "buyer", paywallId: "pw", variantId: "v")
         ledger.markPending("p")
         var approved: [String] = []
-        let stop = service.onPurchaseApproved { approved.append($0) }
+        let stop = service.onPurchaseApproved { productId, _ in approved.append(productId) }
         defer { stop() }
 
         await service.process(update("t1", isPurchase: true))
@@ -217,15 +218,16 @@ final class TransactionDurabilityTests: XCTestCase {
 
     func testMigratedSale_keepsTheBuyerOfTheOldQueue() async throws {
         let body = try JSONSerialization.data(withJSONObject: [
-            "product_id": "p", "transaction_id": "t1", "price_local": 9.99, "currency": "BRL",
+            "product_id": "p", "transaction_id": "1", "price_local": 9.99, "currency": "BRL",
             "distinct_id": "old-buyer",
         ])
         await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+        store(FakeTransaction(id: 1, originalID: 1))
 
         await service.migrateLegacyValidations()
 
         XCTAssertEqual(spy.sent.first?.distinctId, "old-buyer")
-        XCTAssertNil(spy.sent.first?.properties["price_source"])
+        XCTAssertEqual(spy.sent.first?.properties["price_source"]?.value as? String, "store")
     }
 
     // MARK: - Only what the SDK started is finished
@@ -366,27 +368,33 @@ final class TransactionDurabilityTests: XCTestCase {
         XCTAssertEqual(charged.currency, "BRL")
     }
 
-    private func legacy(_ signed: [String: Any]) async throws -> Data {
-        let payload = try JSONSerialization.data(withJSONObject: signed).base64EncodedString()
-        return try JSONSerialization.data(withJSONObject: [
-            "product_id": "p", "transaction_id": "t1", "currency": "BRL", "receipt_data": "e30.\(payload).sig",
-            "paywall_placement": "pw",
-        ])
+    private func store(_ transaction: FakeTransaction) {
+        service.productLookup = { _ in [] }
+        service.storeTransaction = { id in String(transaction.id) == id ? transaction : nil }
     }
 
-    func testMigratedSaleWithoutSignedCurrency_isNotAStorePrice() async throws {
-        await queue.save(url: LegacyValidationMigration.path, body: try await legacy(["price": 9900]), headers: [:])
+    private func queueLegacy() async throws {
+        let body = try JSONSerialization.data(withJSONObject: [
+            "product_id": "p", "transaction_id": "1", "price_local": 9.9, "currency": "BRL", "paywall_placement": "pw",
+        ])
+        await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+    }
+
+    func testMigratedSaleWithoutTheCurrencyOfTheStore_waits() async throws {
+        try await queueLegacy()
+        store(FakeTransaction(id: 1, originalID: 1, currencyIdentifier: nil))
 
         await service.migrateLegacyValidations()
 
-        XCTAssertEqual(spy.sent.first?.properties["amount"]?.value as? Double, 9.9)
-        XCTAssertNil(spy.sent.first?.properties["price_source"])
-        XCTAssertTrue(ledger.isOwned("t1"))
+        XCTAssertTrue(spy.sent.isEmpty, "the stored currency does not count")
+        let left = await queue.size()
+        XCTAssertEqual(left, 1)
+        XCTAssertTrue(ledger.isOwned("1"))
     }
 
     func testMigratedFamilyAccess_isDroppedWithoutASale() async throws {
-        let body = try await legacy(["price": 9900, "inAppOwnershipType": "FAMILY_SHARED"])
-        await queue.save(url: LegacyValidationMigration.path, body: body, headers: [:])
+        try await queueLegacy()
+        store(FakeTransaction(id: 1, originalID: 1, ownershipType: .familyShared))
 
         await service.migrateLegacyValidations()
 

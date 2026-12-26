@@ -20,7 +20,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
    `preloadCampaign`/`preloadPlacements`.
 2. **URL padrão da API** passou a ser `https://serverjs.paywallo.com.br`.
 3. **Fim da validação de compra no servidor.** A transação verificada pelo StoreKit 2 vira o
-   evento `transaction`; validações antigas presas na fila são convertidas na abertura.
+   evento `transaction`; validações antigas presas na fila são convertidas na abertura, quando a
+   loja confirma a transação.
 4. **Compra pendente** (Ask to Buy) devolve `success: false`, `pending: true` e `error: nil`.
 
 ### Adicionado
@@ -83,7 +84,10 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - Consumível pago que ninguém recebeu (paywall fechado antes da resposta da loja, aprovação com o
   paywall fechado, app encerrado no meio) é entregue no próximo toque de quem pagou no mesmo
   produto, sem abrir a loja nem cobrar de novo. Nesse caso `purchase()` devolve `receipt` vazio.
-  Tocar em outro produto não o gasta.
+  Tocar em outro produto não o gasta. Vale também para a compra direta cuja `Task` foi cancelada
+  com a folha aberta: ela responde `pending: true`, e o próximo `purchase()` do produto o entrega.
+- Compra pendente de um usuário, aprovada depois de `reset()`, não fecha como comprado o paywall
+  que outro usuário abriu nem gasta a entrega de quem pagou.
 - A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
   finalizada.
 - Compra aprovada com o paywall aberto não é entregue de novo se a loja a devolver no toque
@@ -100,6 +104,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   finalizada. Vale também para a folha da loja que estava aberta no `deleteUserData()`.
 - O placement `session_start` dispara ao abrir o app ou depois de 30 minutos fora, não a cada
   volta. Os eventos de sessão não mudaram.
+- App aberto em segundo plano (push silencioso, tarefa agendada, pré-aquecimento do iOS):
+  `app_install`, `app_launch` e `session_start` esperam o app ficar ativo pela primeira vez.
 - Depois de `fullReset()`, `hasActiveSubscription()` não responde mais pelo usuário anterior.
 - Restaurar no paywall: vale qualquer assinatura ativa, ou compra única de um produto do paywall.
 - Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.
@@ -109,8 +115,9 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - O status "ativo" guardado sobrevive à reabertura do app, inclusive sem rede; um
   "sem assinatura" de uma abertura anterior não é usado como resposta. `deleteUserData()`
   descarta o status guardado.
-- Validação antiga de renovação sai como `renewed`; valor zero que não é teste grátis não
-  é enviado.
+- Validação antiga só vira venda com a transação confirmada pela loja, com o produto, o valor e
+  a data dela; sem a confirmação, espera a próxima abertura. A de renovação sai como `renewed`;
+  valor zero que não é teste grátis não é enviado.
 - iPad com várias cenas: a folha de compra é ancorada na cena do paywall.
 - Menos consultas de status na abertura, e sem corrida na troca de usuário.
 
