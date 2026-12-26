@@ -35,6 +35,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   de saída. `reset()` tira da tela a pesquisa aberta.
 - Prévia do editor por QR: o app repassa a URL a `handleDeepLink`. Ela não gera evento, não
   chama a loja para comprar e não dispara `deepLink_open`.
+- `PurchaseResult.restored`: `purchase()` devolve `success: true` e `restored: true` quando o
+  comprador já tinha o produto. Libere o acesso; não houve venda nova.
 - `price_source: "store"` no evento `transaction` quando o valor e a moeda vêm da própria
   transação do StoreKit.
 
@@ -70,8 +72,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - Tocar em comprar já tendo o produto: a renovação atual ou a compra antiga que a loja devolve
   não é venda nova do paywall. A renovação é registrada como `renewed`, o paywall fecha como
   restauração (`restored`), sem pesquisa nem oferta de saída, e o acesso é liberado.
-  `purchase()` continua com `success: true`. Compra antiga que nunca foi registrada continua
-  virando venda.
+  `purchase()` devolve `success: true` e `restored: true`. Compra antiga que nunca foi
+  registrada continua virando venda.
 - Transação com o `appAccountToken` de alguém que não comprou neste aparelho (outro aparelho da
   mesma conta Apple, ou token definido por outro SDK) continua registrada uma vez, agora com
   `other_account: true` no evento `transaction`. Ela não responde à compra em aberto nem é
@@ -107,7 +109,12 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - O placement `session_start` dispara ao abrir o app ou depois de 30 minutos fora, não a cada
   volta. Os eventos de sessão não mudaram.
 - App aberto em segundo plano (push silencioso, tarefa agendada, pré-aquecimento do iOS):
-  `app_install`, `app_launch` e `session_start` esperam o app ficar ativo pela primeira vez.
+  `app_install`, `app_launch` e `session_start` esperam o app ficar ativo pela primeira vez. Se o
+  processo morrer antes disso, `app_install` sai na próxima abertura, uma vez só.
+- Loja que não responde: a decisão do placement espera até 2 s pelas compras do aparelho (sem
+  resposta, o status fica desconhecido, nunca "sem assinatura"); restaurar e finalizar a
+  transação esperam até 10 s. A venda já está gravada quando a finalização começa.
+- Regras de navegação da página do paywall valem também no app compilado com Xcode 16 ou mais novo.
 - Depois de `fullReset()`, `hasActiveSubscription()` não responde mais pelo usuário anterior.
 - Restaurar no paywall: vale qualquer assinatura ativa, ou compra única de um produto do paywall.
 - Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.

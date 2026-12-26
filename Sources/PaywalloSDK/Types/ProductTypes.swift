@@ -94,8 +94,9 @@ public struct PurchaseResult: Sendable {
     public var error: PurchaseError?
     /// Waiting for approval (Ask to Buy): neither a success nor an error.
     public var pending: Bool
-    /// The buyer already had it: the store handed back an earlier purchase or the current renewal.
-    var alreadyOwned = false
+    /// With `success`: the buyer already had it, and the store handed back an earlier purchase or
+    /// the current renewal. Give access; it is not a new sale.
+    public var restored: Bool = false
 
     public init(success: Bool, purchase: Purchase? = nil, error: PurchaseError? = nil, pending: Bool = false) {
         self.success = success

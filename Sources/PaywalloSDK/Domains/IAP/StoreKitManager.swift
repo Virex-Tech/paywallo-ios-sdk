@@ -31,6 +31,8 @@ public final class StoreKitManager: @unchecked Sendable {
     private var transactionListener: Task<Void, Never>?
     private var finishedTransactions: Set<UInt64> = []
     private let finishedLock = NSLock()
+    /// Longest wait for the store to finish a transaction.
+    var finishTimeoutMs = 10_000
     private var onTransactionUpdate: ((TransactionUpdate) -> Void)?
     private var debug = false
 
@@ -163,8 +165,11 @@ public final class StoreKitManager: @unchecked Sendable {
             log("Transaction \(transaction.id) already finished, skipping")
             return
         }
-        await transaction.finish()
-        log("Finished transaction \(transaction.id)")
+        // The sale is on disk by now. One that never ends is redelivered on the next launch.
+        await withDeadline(timeoutMs: finishTimeoutMs) {
+            await transaction.finish()
+            self.log("Finished transaction \(transaction.id)")
+        }
     }
 
     func claimFinish(_ id: UInt64) -> Bool {

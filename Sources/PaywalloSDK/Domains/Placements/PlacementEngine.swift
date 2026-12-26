@@ -42,7 +42,8 @@ struct PlacementCall {
 final class PlacementEngine {
     typealias Continuation = @MainActor () async -> Void
 
-    private static let serverTimeoutMs = 2000
+    /// Of the store and of the server, asked together.
+    private static let subscriptionTimeoutMs = 2000
     private static let assignmentsPath = "/sdk/v2/paywall-assignments"
     private static let maxAssignmentBatch = 50
     /// Of someone opening the app.
@@ -215,6 +216,7 @@ final class PlacementEngine {
             if !held.contains(placement) { held.append(placement) }
             return Task {}
         }
+        if placement == "app_install" { runtime?.store.installShown() }
         if placement == "session_start", let releasedAt = sessionReleasedAt {
             sessionReleasedAt = nil
             if Date().timeIntervalSince(releasedAt) < 10 { return Task {} }
@@ -411,13 +413,15 @@ final class PlacementEngine {
 
     func subscription(_ config: PlacementConfigDocument) async -> SubscriptionSnapshot {
         guard let dependencies = runtime?.dependencies else { return SubscriptionSnapshot() }
-        let local = await dependencies.localProductIds()
+        let local = DeadlineBox<[String]>()
         let remote = DeadlineBox<ConfirmedSubscription>()
-        await withDeadline(timeoutMs: Self.serverTimeoutMs) {
+        await withDeadline(timeoutMs: Self.subscriptionTimeoutMs) {
+            let store = Task { local.value = await dependencies.localProductIds() }
             remote.value = await dependencies.remoteSubscription()
+            await store.value
         }
         return SubscriptionSnapshot.resolve(
-            localProductIds: local, remote: remote.value?.status, products: config.products ?? [:],
+            localProductIds: local.value, remote: remote.value?.status, products: config.products ?? [:],
             confirmedAt: remote.value?.confirmedAt
         )
     }

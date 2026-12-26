@@ -9,9 +9,10 @@ struct SubscriptionSnapshot: Equatable {
     var entitlements: Set<String> = []
 
     /// Active entitlements = products of the local transactions ∪ the server's product,
-    /// mapped by `products[].entitlements` (CONTRATO §4).
+    /// mapped by `products[].entitlements` (CONTRATO §4). `localProductIds` is `nil` when the
+    /// store did not answer: that does not prove there is no purchase.
     static func resolve(
-        localProductIds: [String],
+        localProductIds: [String]?,
         remote: SubscriptionStatusResponse?,
         products: [String: ConfigProduct],
         confirmedAt: Date? = nil,
@@ -20,7 +21,7 @@ struct SubscriptionSnapshot: Equatable {
         let lapsed = remote?.isLapsed(confirmedAt: confirmedAt, now: now) ?? false
         let remoteActive = (remote?.hasActiveSubscription ?? false) && !lapsed
 
-        var ids = Set(localProductIds)
+        var ids = Set(localProductIds ?? [])
         if remoteActive, let id = remote?.subscription?.productId { ids.insert(id) }
 
         var snapshot = SubscriptionSnapshot()
@@ -34,7 +35,7 @@ struct SubscriptionSnapshot: Equatable {
             // An unmapped product counts as a subscriber; a plain consumable does not.
             if product?.type != "consumable" || !entitlements.isEmpty { subscriber = true }
         }
-        snapshot.status = subscriber ? .active : (remote != nil ? .inactive : .unknown)
+        snapshot.status = subscriber ? .active : (remote != nil && localProductIds != nil ? .inactive : .unknown)
         return snapshot
     }
 }

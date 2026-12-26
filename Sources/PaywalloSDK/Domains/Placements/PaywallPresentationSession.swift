@@ -23,7 +23,7 @@ enum PaywallPurchaseStatus: String, Equatable {
 
     init(_ result: PurchaseResult) {
         if result.success {
-            self = result.alreadyOwned ? .restored : .purchased
+            self = result.restored ? .restored : .purchased
         } else if result.pending {
             self = .pending
         } else if result.error?.userCancelled == true {

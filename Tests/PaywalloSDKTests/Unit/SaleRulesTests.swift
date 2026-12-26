@@ -84,8 +84,8 @@ struct FakeTransaction: VerifiedTransaction {
     var appliedOfferType: StoreKit.Transaction.OfferType?
     var offerPaymentMode: String?
     var currencyIdentifier: String? = "BRL"
-    var onFinish: @Sendable () -> Void = {}
-    func finish() async { onFinish() }
+    var onFinish: @Sendable () async -> Void = {}
+    func finish() async { await onFinish() }
 }
 
 private final class ReadOnlyStorage: NativeStorage, @unchecked Sendable {
@@ -599,9 +599,59 @@ final class SaleRulesTests: XCTestCase {
             let result = await service.purchase(productId: "p", distinctId: "buyer")
 
             XCTAssertTrue(result.success)
+            XCTAssertTrue(result.restored)
             XCTAssertEqual(result.purchase?.transactionId, String(lifetime.id))
             XCTAssertTrue(spy.sent.isEmpty)
         }
+
+        let id = newId()
+        let sale = await buy(FakeTransaction(id: id, originalID: id))
+        XCTAssertTrue(sale.success)
+        XCTAssertFalse(sale.restored)
+    }
+
+    // MARK: - The store does not answer
+
+    func testARestoreDoesNotWaitForeverForTheStore() async {
+        service.storeTimeoutMs = 50
+        service.storeEntitlements = {
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            return []
+        }
+        let start = Date()
+        let none = await service.restore(distinctId: nil)
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        XCTAssertTrue(none.isEmpty)
+
+        service.storeTimeoutMs = 10_000
+        let lifetime = earlier(newId())
+        service.storeEntitlements = { [(transaction: lifetime, jws: "jws")] }
+        let found = await service.restore(distinctId: nil)
+        XCTAssertEqual(found.map { $0.transactionId }, [String(lifetime.id)])
+        XCTAssertEqual(found.first?.receipt, "jws")
+    }
+
+    func testAFinishThatHangsDoesNotLoseTheSale() async {
+        StoreKitManager.shared.finishTimeoutMs = 50
+        defer { StoreKitManager.shared.finishTimeoutMs = 10_000 }
+        let id = newId()
+        let hung = FakeTransaction(
+            id: id, originalID: id, onFinish: { try? await Task.sleep(nanoseconds: 5_000_000_000) }
+        )
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in (hung, "jws") }
+
+        let start = Date()
+        let result = await service.purchase(productId: "p", distinctId: "buyer")
+
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+
+        // Still open in the store, it comes back on the next launch.
+        relaunch()
+        await service.process(service.incoming(hung, type: .renewed))
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"], "recorded once")
     }
 
     func testAnEarlierPurchaseAlreadyRecordedIsOnlyFinished() async {

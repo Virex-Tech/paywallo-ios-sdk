@@ -155,6 +155,14 @@ extension PaywalloWebView: WKScriptMessageHandler {
 
 extension PaywalloWebView: WKNavigationDelegate {
 
+    /// `decisionHandler` as WebKit declares it in each Xcode. With any other type the method does
+    /// not implement the delegate: it compiles, and the navigation policy is silently ignored.
+    #if compiler(>=6.0)
+    public typealias PolicyHandler<Policy> = @MainActor @Sendable (Policy) -> Void
+    #else
+    public typealias PolicyHandler<Policy> = (Policy) -> Void
+    #endif
+
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         delegate?.webViewDidFinishLoad(self)
     }
@@ -178,7 +186,7 @@ extension PaywalloWebView: WKNavigationDelegate {
     public func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationResponse: WKNavigationResponse,
-        decisionHandler: @escaping (WKNavigationResponsePolicy) -> Void
+        decisionHandler: @escaping PolicyHandler<WKNavigationResponsePolicy>
     ) {
         if allowedOrigin != nil, navigationResponse.isForMainFrame,
            let response = navigationResponse.response as? HTTPURLResponse, response.statusCode >= 400 {
@@ -219,7 +227,7 @@ extension PaywalloWebView: WKNavigationDelegate {
     public func webView(
         _ webView: WKWebView,
         decidePolicyFor navigationAction: WKNavigationAction,
-        decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
+        decisionHandler: @escaping PolicyHandler<WKNavigationActionPolicy>
     ) {
         guard let url = navigationAction.request.url else {
             decisionHandler(.cancel)

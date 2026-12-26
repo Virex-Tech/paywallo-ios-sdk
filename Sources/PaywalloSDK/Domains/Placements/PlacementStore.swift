@@ -22,6 +22,8 @@ struct PlacementState: Codable {
     var assignments: [String: StoredAssignment] = [:]
     /// Surveys already shown. Optional: state saved by an older version does not have it.
     var surveys: [String: Bool]?
+    /// New install not seen on screen yet: the process may die before that.
+    var installPending: Bool?
 }
 
 /// Frequency limits, occurrences and sticky assignments, persisted as one snapshot.
@@ -46,11 +48,20 @@ final class PlacementStore {
         if let data = raw?.data(using: .utf8),
            let saved = try? JSONDecoder().decode(PlacementState.self, from: data) {
             state = saved
+            isFirstLaunch = saved.installPending == true
             return
         }
         // Corrupted state starts over, but is not a new install.
         isFirstLaunch = raw == nil && isNewInstall
         state = PlacementState(installedAt: (firstSeen ?? now).timeIntervalSince1970 * 1000)
+        if isFirstLaunch { state.installPending = true }
+        persist()
+    }
+
+    /// `app_install` is going out: the next launch is not the first one anymore.
+    func installShown() {
+        guard state.installPending != nil else { return }
+        state.installPending = nil
         persist()
     }
 

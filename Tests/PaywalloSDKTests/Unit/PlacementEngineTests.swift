@@ -588,6 +588,58 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(totals(), [1, 1, 1])
     }
 
+    /// The process may die in the background, before anyone sees the app.
+    func testAnInstallNeverSeenGoesOutOnTheNextLaunchOnce() async {
+        serve(config(placement: "app_install"))
+        let background = makeEngine(newInstall: true, isActive: false)
+        await background.preload(nil)
+        XCTAssertTrue(presenter.presented.isEmpty)
+
+        // By now the SDK left its marks: not a new install anymore.
+        let second = makeEngine()
+        for _ in 0..<400 where presenter.presented.isEmpty { await pause(5) }
+        await pause(50)
+        XCTAssertEqual(presenter.presented.map { $0.tracking.placement }, ["app_install"])
+        XCTAssertNil(second.runtime?.store.state.installPending)
+
+        let third = makeEngine()
+        await third.preload(nil)
+        await register(third, "other")
+        await pause(50)
+        XCTAssertEqual(presenter.presented.count, 1)
+        XCTAssertEqual(third.runtime?.store.state.occurrences["app_install"]?.total, 1)
+    }
+
+    func testAnUpdateFromAVersionWithoutThePendingMarkIsNotAnInstall() {
+        storage.set(
+            PlacementStore.storageKey,
+            value: #"{"installedAt":5,"views":2,"occurrences":{},"hits":{},"assignments":{}}"#
+        )
+        let store = PlacementStore(storage: storage)
+
+        store.load(firstSeen: nil, isNewInstall: true)
+
+        XCTAssertFalse(store.isFirstLaunch)
+        XCTAssertEqual(store.state.installedAt, 5)
+    }
+
+    // MARK: - The store does not answer
+
+    func testAStoreThatDoesNotAnswerDoesNotHoldTheDecision() async {
+        serve(config())
+        let engine = makeEngine(configure: { dependencies in
+            dependencies.localProductIds = {
+                try? await Task.sleep(nanoseconds: 20_000_000_000)
+                return []
+            }
+        })
+
+        let seconds = await elapsed { await register(engine) }
+
+        XCTAssertLessThan(seconds, 8)
+        XCTAssertEqual(presenter.presented.count, 1)
+    }
+
     // MARK: - Without a cached config
 
     func testAutomaticWaitsForTheFirstConfig() async {
@@ -905,6 +957,10 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: ["?"], remote: nil, products: products).status, .active)
         let none = SubscriptionStatusResponse(hasActiveSubscription: false, subscription: nil)
         XCTAssertEqual(SubscriptionSnapshot.resolve(localProductIds: [], remote: none, products: products).status, .inactive)
+        XCTAssertEqual(
+            SubscriptionSnapshot.resolve(localProductIds: nil, remote: none, products: products).status, .unknown,
+            "a mute store does not prove there is no purchase"
+        )
     }
 
     func testActiveConfirmedAfterTheExpiryHoldsForOneHour() {

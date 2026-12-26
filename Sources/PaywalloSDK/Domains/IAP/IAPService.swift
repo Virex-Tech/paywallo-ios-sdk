@@ -64,7 +64,7 @@ public final class IAPService: @unchecked Sendable {
     private static let settleChecks = 100
     /// A new purchase is signed as it is made. Both dates are the store's.
     private static let newPurchaseSeconds: TimeInterval = 5 * 60
-    /// Longest wait for the product before the store sheet.
+    /// Longest wait for the product before the store sheet, and for the active purchases on a restore.
     var storeTimeoutMs = 10_000
     /// `StoreKit.Product`s, erased so the stored property needs no availability.
     var productLookup: @Sendable (String) async throws -> [Any] = { productId in
@@ -110,6 +110,18 @@ public final class IAPService: @unchecked Sendable {
         }
         #endif
         return nil
+    }
+
+    /// The active purchases of the store, each a `VerifiedTransaction`.
+    var storeEntitlements: @Sendable () async -> [(transaction: Any, jws: String)] = {
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *) {
+            return await StoreKitManager.shared.getActiveEntitlements().map { entitlement -> (transaction: Any, jws: String) in
+                (transaction: entitlement.transaction, jws: entitlement.jwsRepresentation)
+            }
+        }
+        #endif
+        return []
     }
 
     // Max retry attempts for loadProducts server enrichment
@@ -544,7 +556,7 @@ public final class IAPService: @unchecked Sendable {
         }
 
         var result = PurchaseResult(success: true, purchase: purchase)
-        result.alreadyOwned = !isNewSale
+        result.restored = !isNewSale
         return result
     }
 
@@ -925,18 +937,23 @@ public final class IAPService: @unchecked Sendable {
         guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
         await legacyMigration?.value
 
+        let active = DeadlineBox<[(transaction: Any, jws: String)]>()
+        let read = storeEntitlements
+        await withDeadline(timeoutMs: storeTimeoutMs) { active.value = await read() }
+
         var restored: [(purchase: Purchase, isSubscription: Bool)] = []
-        for entitlement in await StoreKitManager.shared.getActiveEntitlements() {
-            let transaction = entitlement.transaction
+        for entitlement in active.value ?? [] {
+            guard let transaction = entitlement.transaction as? any VerifiedTransaction else { continue }
             await settleRestored(incoming(transaction, type: .renewed))
             let purchase = Purchase(
                 productId: transaction.productID,
                 transactionId: String(transaction.id),
                 transactionDate: transaction.purchaseDate.timeIntervalSince1970 * 1000,
-                receipt: entitlement.jwsRepresentation,
+                receipt: entitlement.jws,
                 platform: .ios
             )
-            restored.append((purchase: purchase, isSubscription: transaction.productType == .autoRenewable))
+            let productType = (transaction as? StoreKit.Transaction)?.productType
+            restored.append((purchase: purchase, isSubscription: productType == .autoRenewable))
         }
         return restored
         #else

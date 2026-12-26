@@ -1,6 +1,21 @@
 import XCTest
 @testable import PaywalloSDK
 
+#if canImport(WebKit)
+final class PaywalloWebViewDelegateTests: XCTestCase {
+    /// WebKit only asks what the class answers to. A signature that does not match the protocol
+    /// is not visible to it.
+    func testWebKitFindsTheNavigationPolicy() {
+        for name in [
+            "webView:decidePolicyForNavigationAction:decisionHandler:",
+            "webView:decidePolicyForNavigationResponse:decisionHandler:",
+        ] {
+            XCTAssertTrue(PaywalloWebView.instancesRespond(to: NSSelectorFromString(name)), name)
+        }
+    }
+}
+#endif
+
 // MARK: - PaywallMessageParser Tests
 
 final class PaywallMessageParserTests: XCTestCase {

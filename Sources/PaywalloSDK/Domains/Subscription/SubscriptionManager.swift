@@ -182,24 +182,10 @@ public final class SubscriptionManager: @unchecked Sendable {
             } catch {
                 log("AppStore.sync() failed (non-fatal): \(error.localizedDescription)")
             }
-
-            // Step 2: iterate current entitlements so the local StoreKit state is
-            // up-to-date before we hit the server for subscription status.
-            var restoredCount = 0
-            for await result in Transaction.currentEntitlements {
-                switch result {
-                case .verified(let transaction):
-                    log("Entitlement restored: \(transaction.productID) txn=\(transaction.id)")
-                    restoredCount += 1
-                case .unverified(let transaction, let error):
-                    log("Entitlement unverified: \(transaction.productID) — \(error.localizedDescription)")
-                }
-            }
-            log("Native restore found \(restoredCount) entitlements")
         }
         #endif
 
-        // Step 3: invalidate cache and refresh subscription status from server
+        // Step 2: invalidate cache and refresh subscription status from server
         // (combines native restore result with server source-of-truth).
         await cache.invalidate(cacheKey)
         return await getSubscriptionStatus(forceRefresh: true)
