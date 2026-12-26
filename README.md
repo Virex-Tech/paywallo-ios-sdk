@@ -76,6 +76,30 @@ Ligado por padrão. Passe `skan: false` se **outro SDK do mesmo app já for dono
 conversion value** — são dois escritores num valor único e monotônico por app, e eles se
 corrompem mutuamente.
 
+## Receita de anúncio (AdMob)
+
+Mande a receita de cada impressão paga. O SDK não depende do pacote do AdMob:
+
+```swift
+import GoogleMobileAds
+import PaywalloSDK
+
+// Depois de carregar o anúncio. Banner, native e os demais têm o mesmo `paidEventHandler`.
+rewardedAd.paidEventHandler = { adValue in
+    Paywallo.shared.trackAdRevenue(
+        // O AdMob entrega o valor na moeda (0.0015 = US$ 0,0015); o SDK pede em micros.
+        valueMicros: Int((adValue.value.doubleValue * 1_000_000).rounded()),
+        currency: adValue.currencyCode,
+        format: .rewarded
+    )
+}
+```
+
+`network` é `"admob"` se você não passar outro. `format`: `.banner`, `.interstitial`,
+`.rewarded`, `.rewardedInterstitial`, `.native`, `.appOpen` ou `.other` (padrão). O SDK soma as
+impressões por moeda, rede e formato e envia a cada 60 s, ou quando o app sai da tela; sem rede,
+guarda por até 24 h.
+
 ## Integrações opcionais
 
 O SDK detecta em runtime (via `canImport`) e integra automaticamente quando presentes:

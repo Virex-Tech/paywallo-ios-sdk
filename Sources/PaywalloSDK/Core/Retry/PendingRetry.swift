@@ -23,6 +23,8 @@ public struct PendingItem: Codable, Sendable, Equatable {
     /// cannot change the outcome), but the critical event does not vanish without a
     /// trace — it stays on disk until eviction or an explicit `remove()`.
     public var deadLetter: Bool?
+    /// Epoch milliseconds. Only written by a queue that expires items by age.
+    public var createdAt: Double?
 }
 
 private enum PostOutcome {
@@ -31,7 +33,8 @@ private enum PostOutcome {
     case retryable
 }
 
-/// Minimal, auditable persisted retry for CRITICAL requests only. Replaces the
+/// Minimal, auditable persisted retry for CRITICAL requests (`shared`) and, in its own
+/// space and limits, for ad revenue (`adRevenue`). Replaces the
 /// OfflineQueue (incident 03/08/2026: a batch processor re-wrapped the V2 envelope,
 /// dropping 100% of `$app_installed`). Every item's `body` is a complete, already-built
 /// request — `process()` re-posts it byte-for-byte, and never merges or re-wraps items.
@@ -45,6 +48,13 @@ private enum PostOutcome {
 public actor PendingRetry {
     public static let shared = PendingRetry()
 
+    /// Ad revenue has its own space, so it never takes room from a pending purchase.
+    static let adRevenue = PendingRetry(
+        storageKey: PaywalloConstants.pendingAdRevenueKey,
+        maxItems: PaywalloConstants.pendingAdRevenueMaxItems,
+        maxAgeMs: PaywalloConstants.pendingAdRevenueMaxAgeMs
+    )
+
     private var items: [PendingItem] = []
     private var poster: PendingRetryPoster?
     private var debug = false
@@ -56,15 +66,30 @@ public actor PendingRetry {
     /// `attempts` 0→1→2 inside one second, collapsing the 1min/5min policy and dropping a
     /// critical event from disk with only a debug-gated log.
     private var processingLock = false
+    private var passRequested = false
     private var timerTask: Task<Void, Never>?
     private var networkUnsubscribe: (() -> Void)?
 
     private let storage: NativeStorage
     private let storageKey: String
 
+    private let maxItems: Int
+    /// `nil` (critical queue): an item leaves after the last retry delay. Otherwise it is
+    /// retried until it is this old.
+    private let maxAgeMs: Double?
+
     public init(storage: NativeStorage = .shared, storageKey: String = PaywalloConstants.pendingRetryKey) {
         self.storage = storage
         self.storageKey = storageKey
+        self.maxItems = PaywalloConstants.pendingRetryMaxItems
+        self.maxAgeMs = nil
+    }
+
+    init(storage: NativeStorage = .shared, storageKey: String, maxItems: Int, maxAgeMs: Double) {
+        self.storage = storage
+        self.storageKey = storageKey
+        self.maxItems = maxItems
+        self.maxAgeMs = maxAgeMs
     }
 
     // MARK: - Lifecycle
@@ -126,6 +151,11 @@ public actor PendingRetry {
     @discardableResult
     public func save(url: String, body: Data, headers: [String: String]) async -> String? {
         await push(url: url, body: body, headers: headers, inFlight: false)
+    }
+
+    /// Persists a request that was never attempted: it is due at once.
+    func enqueue(url: String, body: Data, headers: [String: String]) async {
+        _ = await push(url: url, body: body, headers: headers, inFlight: false, dueInMs: 0)
     }
 
     /// Write-ahead: persist the request BEFORE the network attempt and return the reservation id.
@@ -190,18 +220,26 @@ public actor PendingRetry {
         await persist()
     }
 
-    private func push(url: String, body: Data, headers: [String: String], inFlight: Bool) async -> String? {
+    private func push(
+        url: String,
+        body: Data,
+        headers: [String: String],
+        inFlight: Bool,
+        dueInMs: Int = PaywalloConstants.pendingRetryDelaysMs[0]
+    ) async -> String? {
         await ensureLoaded()
-        let candidate = PendingItem(
+        purgeExpired()
+        var candidate = PendingItem(
             id: UUID().uuidString,
             url: url,
             body: body,
             headers: headers,
             attempts: 0,
-            nextAt: Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[0]),
+            nextAt: Self.nowMs() + Double(dueInMs),
             inFlight: inFlight,
             deadLetter: nil
         )
+        if maxAgeMs != nil { candidate.createdAt = Self.nowMs() }
 
         // Verify encodability BEFORE the item enters the array: one non-encodable item
         // would poison every subsequent persist() of the whole array.
@@ -210,7 +248,7 @@ public actor PendingRetry {
             return nil
         }
 
-        if items.count >= PaywalloConstants.pendingRetryMaxItems {
+        if items.count >= maxItems {
             evictOldest()
         }
         items.append(candidate)
@@ -250,23 +288,44 @@ public actor PendingRetry {
         // die before the connection returned.
         guard NetworkMonitor.shared.isOnline() else { return }
         // Checked and set with no `await` in between, so this is atomic within the actor.
-        guard !processingLock else { return }
+        guard !processingLock else {
+            passRequested = true
+            return
+        }
         processingLock = true
         defer { processingLock = false }
 
         await ensureLoaded()
-        let now = Self.nowMs()
-        // `inFlight` excluded: that reservation's original POST is still in flight in this
-        // session. Without the filter, a POST slower than the first retry delay (60s) would be
-        // re-sent in parallel by the 30s interval — a duplicate created by the write-ahead itself.
-        let due = items.filter { $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now }
-        for item in due {
-            await processItem(item, poster: poster)
-        }
+        repeat {
+            passRequested = false
+            if purgeExpired() { await persist() }
+            let now = Self.nowMs()
+            // `inFlight` excluded: that reservation's original POST is still in flight in this
+            // session. Without the filter, a POST slower than the first retry delay (60s) would be
+            // re-sent in parallel by the 30s interval — a duplicate created by the write-ahead itself.
+            let due = items.filter { $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now }
+            for item in due {
+                await processItem(item, poster: poster)
+            }
+            // Ad revenue is only sent from here: what arrived during the pass goes out now
+            // instead of waiting for the next tick.
+        } while passRequested && maxAgeMs != nil
+    }
+
+    @discardableResult
+    private func purgeExpired() -> Bool {
+        guard let maxAgeMs = maxAgeMs else { return false }
+        let oldest = Self.nowMs() - maxAgeMs
+        let before = items.count
+        items.removeAll { ($0.createdAt ?? 0) < oldest }
+        return items.count != before
     }
 
     private func processItem(_ item: PendingItem, poster: @escaping PendingRetryPoster) async {
         let outcome = await attemptPost(item, poster: poster)
+        // `dispose()` during the send emptied the memory: without reloading, the persist
+        // below would wipe the revenue still waiting on disk.
+        if maxAgeMs != nil { await ensureLoaded() }
 
         switch outcome {
         case .success:
@@ -285,14 +344,15 @@ public actor PendingRetry {
         case .retryable:
             guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
             items[index].attempts += 1
-            if items[index].attempts >= PaywalloConstants.pendingRetryDelaysMs.count {
+            if maxAgeMs == nil, items[index].attempts >= PaywalloConstants.pendingRetryDelaysMs.count {
                 let url = items[index].url
                 items.remove(at: index)
                 log("gave up \(url)")
                 await persist()
                 return
             }
-            items[index].nextAt = Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[items[index].attempts])
+            let step = min(items[index].attempts, PaywalloConstants.pendingRetryDelaysMs.count - 1)
+            items[index].nextAt = Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[step])
             await persist()
         }
     }
@@ -320,7 +380,11 @@ public actor PendingRetry {
         }
         // An item left on disk as in-flight means the app died mid-delivery. That is precisely
         // the case the write-ahead exists to recover, so it becomes eligible again.
-        for index in parsed.indices { parsed[index].inFlight = false }
+        for index in parsed.indices {
+            parsed[index].inFlight = false
+            // A new launch is a new chance for ad revenue: no leftover backoff.
+            if maxAgeMs != nil { parsed[index].nextAt = 0 }
+        }
         items = parsed
     }
 

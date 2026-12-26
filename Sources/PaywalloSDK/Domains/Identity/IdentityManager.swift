@@ -227,6 +227,7 @@ public final class IdentityManager {
         guard initialized else { return }
 
         await PendingRetry.shared.clear()
+        await PendingRetry.adRevenue.clear()
 
         let newAnonId = UUID().uuidString
         anonId = newAnonId

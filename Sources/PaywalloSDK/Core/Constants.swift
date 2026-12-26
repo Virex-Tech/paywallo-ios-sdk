@@ -90,6 +90,7 @@ public enum PaywalloConstants {
     // MARK: - Durable Retry
     /// PendingRetry queue — regular storage (UserDefaults), never Keychain.
     public static let pendingRetryKey = "@paywallo:pending_retry"
+    static let pendingAdRevenueKey = "@paywallo:pending_ad_revenue"
 
     // MARK: - Session Storage Keys
     public static let currentSessionIdKey = "@paywallo:current_session_id"
@@ -148,6 +149,8 @@ public enum PaywalloConstants {
     /// Exactly two re-attempts: 1min, then 5min. Exhausted → dropped from disk.
     public static let pendingRetryDelaysMs: [Int] = [60_000, 300_000]
     public static let pendingRetryProcessIntervalMs = 30_000
+    static let pendingAdRevenueMaxItems = 500
+    static let pendingAdRevenueMaxAgeMs: Double = 24 * 60 * 60 * 1000
 
     // MARK: - Request Retry Policy (postWithQueue layer)
     public static let retryMaxAttempts = 2

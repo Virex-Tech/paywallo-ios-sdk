@@ -7,6 +7,7 @@ public enum EventFamily: String, Codable, Sendable {
     case transaction
     case onboarding
     case notification
+    case adRevenue = "ad_revenue"
     case custom
 }
 
@@ -66,6 +67,7 @@ public enum EventFamilies {
     public static func detectFamily(_ eventName: String) -> EventFamily {
         switch eventName {
         case "lifecycle": return .lifecycle
+        case "ad_revenue": return .adRevenue
         case "identify": return .identify
         case "paywall": return .paywall
         case "transaction": return .transaction
@@ -115,7 +117,7 @@ public enum EventFamilies {
                 if debug { print("[Paywallo:Events] transaction requires \"transaction_id\" (or legacy \"tx_id\")") }
                 return (false, family)
             }
-        case .lifecycle, .onboarding, .notification, .custom:
+        case .lifecycle, .onboarding, .notification, .adRevenue, .custom:
             break
         }
 
@@ -164,6 +166,18 @@ public enum EventFamilies {
                     print("[Paywallo:Events] Invalid onboarding type: \(type)")
                 }
                 return (valid, family)
+            }
+        case .adRevenue:
+            // The batcher hands in boxed values.
+            func plain(_ key: String) -> Any? { (props[key] as? AnyCodable)?.value ?? props[key] }
+            guard let micros = plain("value_micros") as? Int, micros >= 0 else {
+                if debug { print("[Paywallo:Events] ad_revenue requires integer \"value_micros\" >= 0") }
+                return (false, family)
+            }
+            let currency = plain("currency") as? String ?? ""
+            if currency.range(of: "^[A-Z]{3}$", options: .regularExpression) == nil {
+                if debug { print("[Paywallo:Events] ad_revenue requires \"currency\" as 3 uppercase letters") }
+                return (false, family)
             }
         case .identify, .custom:
             break  // No strict validation for these

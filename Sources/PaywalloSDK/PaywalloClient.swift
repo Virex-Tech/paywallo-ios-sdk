@@ -31,6 +31,7 @@ public final class PaywalloClient {
     private var planService: PlanService?
     private var offeringService: OfferingService?
     private var autoPreloadPlacement: String?
+    private let adRevenue = AdRevenueAggregator()
 
     // State
     private var initTask: Task<Void, Error>?
@@ -62,7 +63,10 @@ public final class PaywalloClient {
     private let retryDelays: [TimeInterval] = [2, 5, 10]
     private let maxInitRetries = 3
 
-    private init() {}
+    private init() {
+        adRevenue.canSend = { [unowned self] in self.eventBatcher.canStore }
+        adRevenue.send = { [unowned self] total in await self.sendAdRevenue(total) }
+    }
 
     // MARK: - Init
 
@@ -192,7 +196,7 @@ public final class PaywalloClient {
         // body byte-for-byte; it never merges, re-wraps or batches items (that re-wrap is
         // exactly what lost 100% of $app_installed on 03/08/2026).
         await PendingRetry.shared.setDebug(debug)
-        await PendingRetry.shared.initialize { url, body, headers in
+        let repost: PendingRetryPoster = { url, body, headers in
             do {
                 let options = RequestOptions(method: "POST", headers: headers, body: body, skipRetry: true)
                 let response = try await api.httpClient.requestRaw(path: url, options: options)
@@ -201,6 +205,9 @@ public final class PaywalloClient {
                 return (ok: false, status: 0)
             }
         }
+        await PendingRetry.shared.initialize(poster: repost)
+        await PendingRetry.adRevenue.setDebug(debug)
+        await PendingRetry.adRevenue.initialize(poster: repost)
 
         // 4. SubscriptionManager
         subscriptionManager.initialize(SubscriptionManagerConfig(
@@ -329,7 +336,12 @@ public final class PaywalloClient {
             },
             contextProvider: { api.getEventContext() },
             distinctIdProvider: { [weak self] in self?.identityManager.getDistinctId() ?? "" },
-            debug: debug
+            debug: debug,
+            store: { url, body in
+                await PendingRetry.adRevenue.enqueue(url: url, body: body, headers: ["X-App-Key": config.appKey])
+                // Not awaited: `reset()` waits for the disk, never for the network.
+                Task { await PendingRetry.adRevenue.process() }
+            }
         )
 
         // 11b. Session tracking + lifecycle
@@ -472,6 +484,8 @@ public final class PaywalloClient {
 
         // 18. Mark ready
         isReadyFlag = true
+        adRevenue.debug = debug
+        adRevenue.resume()
 
         // 19. Preload subscription status (fire-and-forget)
         Task {
@@ -623,6 +637,7 @@ public final class PaywalloClient {
         if let api = apiClient, !distinctId.isEmpty {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
+        adRevenue.discard()
         await identityManager.deleteUserData()
     }
 
@@ -675,7 +690,8 @@ public final class PaywalloClient {
         properties: [String: AnyCodable]? = nil,
         priority: EventPriority = .normal
     ) {
-        var merged = identityManager.getProperties()
+        // `ad_revenue` carries only its own five fields, never the user's properties.
+        var merged = eventName == "ad_revenue" ? [:] : identityManager.getProperties()
         if let sid = sessionManager.getSessionId() {
             merged["sessionId"] = AnyCodable(sid)
         }
@@ -684,6 +700,34 @@ public final class PaywalloClient {
             merged[key] = value
         }
         eventBatcher.enqueue(name: eventName, properties: merged, priority: priority)
+    }
+
+    // MARK: - Ad revenue
+
+    /// Revenue of ONE paid ad impression. `valueMicros` is the value times 1,000,000.
+    /// Impressions are summed per currency, network and format and sent as one `ad_revenue`
+    /// event after 60 s, or as soon as the app leaves the screen. Never throws: a negative
+    /// value or a currency that is not 3 letters is ignored.
+    public func trackAdRevenue(valueMicros: Int, currency: String, network: String? = nil, format: AdFormat? = nil) {
+        adRevenue.add(
+            valueMicros: valueMicros,
+            currency: currency,
+            network: network ?? "admob",
+            format: (format ?? .other).rawValue
+        )
+    }
+
+    /// Stores and sends the open sum now, without waiting for the 60 s window.
+    public func flushAdRevenue() async {
+        await adRevenue.flush()
+    }
+
+    private func sendAdRevenue(_ total: AdRevenueTotal) async {
+        var properties = total.properties
+        if let sid = sessionManager.getSessionId() {
+            properties["sessionId"] = AnyCodable(sid)
+        }
+        await eventBatcher.track(name: "ad_revenue", properties: properties, priority: .normal)
     }
 
     // MARK: - Session
@@ -1135,6 +1179,8 @@ public final class PaywalloClient {
     /// Soft reset: clears identity (new anonId) and subscription cache.
     /// SDK stays ready — matches RN `doReset()`.
     public func reset() async {
+        // The open sum belongs to the identity that is leaving.
+        await adRevenue.flush()
         await identityManager.reset()
         await subscriptionCache.invalidateAll()
         // Invalidate local push token (previous user's mapping). No server call — that's opt-out.
@@ -1146,6 +1192,7 @@ public final class PaywalloClient {
     /// Hard reset: tears down every subsystem and resets to pre-init state.
     /// Matches RN `doFullReset()`.
     public func fullReset() async {
+        await adRevenue.flush()
         _ = await sessionManager.endSession()
         sessionManager.destroy()
         sessionLifecycle?.teardown()
@@ -1154,6 +1201,7 @@ public final class PaywalloClient {
         await identityManager.reset()
         await subscriptionCache.invalidateAll()
         await PendingRetry.shared.dispose()
+        await PendingRetry.adRevenue.dispose()
         stopSuperwallBridge()
         attEnrichCleanup?()
         attEnrichCleanup = nil

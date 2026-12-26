@@ -61,6 +61,8 @@ open class EventBatcher: EventBatcherProtocol {
     private var normalQueue: [BatchEvent] = []
     private var flushTask: Task<Void, Never>?
     private var post: EventPostFn?
+    /// Stores one encoded envelope on disk before any send. Only ad revenue goes through it.
+    private var store: ((String, Data) async -> Void)?
     private var contextProvider: (() -> IngestContext)?
     private var distinctIdProvider: (() -> String)?
     private var observer: EventObserver?
@@ -76,14 +78,19 @@ open class EventBatcher: EventBatcherProtocol {
         post: @escaping EventPostFn,
         contextProvider: @escaping () -> IngestContext,
         distinctIdProvider: (() -> String)? = nil,
-        debug: Bool = false
+        debug: Bool = false,
+        store: ((String, Data) async -> Void)? = nil
     ) {
         self.post = post
+        self.store = store
         self.contextProvider = contextProvider
         self.distinctIdProvider = distinctIdProvider
         self.debug = debug
         self.disposed = false  // Reset so enqueue works after fullReset + re-init
     }
+
+    /// False before `initialize` and after `dispose`: an ad revenue sum must wait.
+    var canStore: Bool { store != nil && !isDisposed() }
 
     /// Funnel milestones (SKAN). Called synchronously and guarded — the observer must never
     /// delay nor break the event it observes.
@@ -133,6 +140,13 @@ open class EventBatcher: EventBatcherProtocol {
             timestamp: timestamp ?? Date().timeIntervalSince1970 * 1000,
             priority: priority
         )
+
+        // Ad revenue arrives already summed: it must not wait 10 s in memory nor be dropped
+        // by one failed send, and it never shares the purchases' retry space.
+        if event.family == .adRevenue, let store = store {
+            if let body = encode([event]) { await store(Self.v2BatchEndpoint, body) }
+            return
+        }
 
         if priority == .critical {
             await postBatch([event], label: "event_critical:\(event.name)", priority: .critical)
@@ -233,8 +247,11 @@ open class EventBatcher: EventBatcherProtocol {
     /// downstream) is what lets `PendingRetry` persist and re-post the exact same bytes —
     /// the envelope is never rebuilt, re-wrapped or merged with another one.
     private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority) async {
-        guard let post = post else { return }
+        guard let post = post, let body = encode(events) else { return }
+        await post(Self.v2BatchEndpoint, body, label, priority)
+    }
 
+    private func encode(_ events: [BatchEvent]) -> Data? {
         let context = contextProvider?() ?? IngestContext()
         let fallbackDistinctId = distinctIdProvider?() ?? ""
         let inputs = events.map { event in
@@ -250,10 +267,9 @@ open class EventBatcher: EventBatcherProtocol {
         let envelope = V2EnvelopeBuilder.build(events: inputs, providerContext: context, debug: debug)
         guard let body = try? JSONEncoder().encode(envelope) else {
             log("Failed to encode envelope, dropping \(events.count) events")
-            return
+            return nil
         }
-
-        await post(Self.v2BatchEndpoint, body, label, priority)
+        return body
     }
 
     // MARK: - Dispose
