@@ -637,7 +637,7 @@ public final class PaywalloClient {
         if let api = apiClient, !distinctId.isEmpty {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
-        adRevenue.discard()
+        await adRevenue.discard()?.value
         await identityManager.deleteUserData()
     }
 

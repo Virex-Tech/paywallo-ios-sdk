@@ -45,7 +45,7 @@ app sabe a hora certa — peça você mesmo, antes de montar o SDK:
 import AppTrackingTransparency
 
 await ATTrackingManager.requestTrackingAuthorization()
-try await Paywallo.initialize(PaywalloInitConfig(appKey: "pk_..."))
+try await Paywallo.shared.initialize(PaywalloInitConfig(appKey: "pk_..."))
 ```
 
 O SDK apenas **lê** o status já resolvido. Se o usuário responder depois, o IDFA é
@@ -57,7 +57,7 @@ Se você usa audiences do Superwall segmentadas por origem de anúncio, chame
 `syncSuperwallAttributes` **imediatamente antes de cada `register()`**:
 
 ```swift
-await Paywallo.syncSuperwallAttributes(timeoutMs: 1500)
+await Paywallo.shared.syncSuperwallAttributes(timeoutMs: 1500)
 Superwall.shared.register(placement: "campaign_trigger")
 ```
 

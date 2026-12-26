@@ -69,6 +69,9 @@ final class AdRevenueAggregator: @unchecked Sendable {
     private let lock = NSLock()
     private var totals: [AdRevenueTotal] = []
     private var window: Task<Void, Never>?
+    /// The last delivery started. Each one waits for the one before, so waiting for this one
+    /// means that everything taken from `totals` so far is stored.
+    private var delivery: Task<Void, Never>?
     private var offScreen = false
     private let windowMs: Int
     private let center: NotificationCenter
@@ -86,7 +89,7 @@ final class AdRevenueAggregator: @unchecked Sendable {
             observations.append(center.addObserver(forName: name, object: nil, queue: nil) { [weak self] _ in
                 self?.setOffScreen(true)
                 // The app may die off screen: the open sum goes to disk now.
-                Task { await self?.flush() }
+                self?.deliverOpenSum()
             })
         }
         observations.append(center.addObserver(forName: appState.returning, object: nil, queue: nil) { [weak self] _ in
@@ -122,20 +125,12 @@ final class AdRevenueAggregator: @unchecked Sendable {
         armWindowLocked()
         lock.unlock()
 
-        if sendNow { Task { await self.flush() } }
+        if sendNow { deliverOpenSum() }
     }
 
+    /// Returns when every sum taken so far, here or by a window or a notification, is stored.
     func flush() async {
-        for total in drain() {
-            var left = total.valueMicros
-            var event = total
-            repeat {
-                event.valueMicros = min(left, Self.maxMicrosPerEvent)
-                left -= event.valueMicros
-                await send(event)
-                event.impressions = 1
-            } while left > 0
-        }
+        await deliverOpenSum()?.value
     }
 
     /// Restarts the window for a sum that waited for the SDK to be ready.
@@ -145,12 +140,15 @@ final class AdRevenueAggregator: @unchecked Sendable {
         if !totals.isEmpty { armWindowLocked() }
     }
 
-    func discard() {
+    /// Drops the open sum. The task returned ends when nothing taken before is still on its
+    /// way to the disk.
+    func discard() -> Task<Void, Never>? {
         lock.lock()
         defer { lock.unlock() }
         window?.cancel()
         window = nil
         totals = []
+        return delivery
     }
 
     // MARK: - Private
@@ -160,17 +158,9 @@ final class AdRevenueAggregator: @unchecked Sendable {
         let intervalNs = UInt64(windowMs) * 1_000_000
         window = Task { [weak self] in
             try? await Task.sleep(nanoseconds: intervalNs)
-            guard !Task.isCancelled, let self = self else { return }
-            // Forget this task before flushing, so `drain()` does not cancel the one running.
-            self.clearWindow()
-            await self.flush()
+            guard !Task.isCancelled else { return }
+            self?.deliverOpenSum()
         }
-    }
-
-    private func clearWindow() {
-        lock.lock()
-        defer { lock.unlock() }
-        window = nil
     }
 
     private func setOffScreen(_ value: Bool) {
@@ -179,14 +169,34 @@ final class AdRevenueAggregator: @unchecked Sendable {
         offScreen = value
     }
 
-    private func drain() -> [AdRevenueTotal] {
+    /// Takes the open sum here, before returning, and stores it in order. Taking it inside a
+    /// task of its own would leave a moment when the sum is in nobody's hands and `flush()`
+    /// answers too early.
+    @discardableResult
+    private func deliverOpenSum() -> Task<Void, Never>? {
         lock.lock()
         defer { lock.unlock() }
         window?.cancel()
         window = nil
-        guard canSend() else { return [] }
-        let drained = totals
+        guard canSend(), !totals.isEmpty else { return delivery }
+        let taken = totals
         totals = []
-        return drained
+        let previous = delivery
+        delivery = Task {
+            await previous?.value
+            for total in taken { await self.sendInChunks(total) }
+        }
+        return delivery
+    }
+
+    private func sendInChunks(_ total: AdRevenueTotal) async {
+        var left = total.valueMicros
+        var event = total
+        repeat {
+            event.valueMicros = min(left, Self.maxMicrosPerEvent)
+            left -= event.valueMicros
+            await send(event)
+            event.impressions = 1
+        } while left > 0
     }
 }

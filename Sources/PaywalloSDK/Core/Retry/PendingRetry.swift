@@ -281,7 +281,7 @@ public actor PendingRetry {
     // MARK: - Processing
 
     public func process() async {
-        guard let poster = poster else { return }
+        guard poster != nil else { return }
         // Do not burn an attempt while offline: wait for the network to come back (the
         // NetworkMonitor listener fires process() on "online"). Without this gate the 30s
         // interval would spend both attempts in ~6min offline and the critical event would
@@ -305,6 +305,11 @@ public actor PendingRetry {
             // re-sent in parallel by the 30s interval — a duplicate created by the write-ahead itself.
             let due = items.filter { $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now }
             for item in due {
+                // The send before this one took a while: `dispose()` ends the pass and leaves the
+                // rest on disk, and `clear()` leaves nothing to send.
+                guard let poster = self.poster else { return }
+                await ensureLoaded()
+                guard items.contains(where: { $0.id == item.id }) else { continue }
                 await processItem(item, poster: poster)
             }
             // Ad revenue is only sent from here: what arrived during the pass goes out now
@@ -324,8 +329,8 @@ public actor PendingRetry {
     private func processItem(_ item: PendingItem, poster: @escaping PendingRetryPoster) async {
         let outcome = await attemptPost(item, poster: poster)
         // `dispose()` during the send emptied the memory: without reloading, the persist
-        // below would wipe the revenue still waiting on disk.
-        if maxAgeMs != nil { await ensureLoaded() }
+        // below would wipe what is still waiting on disk.
+        await ensureLoaded()
 
         switch outcome {
         case .success:
