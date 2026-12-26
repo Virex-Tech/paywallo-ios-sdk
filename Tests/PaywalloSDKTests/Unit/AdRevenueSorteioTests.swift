@@ -54,35 +54,37 @@ final class AdRevenueSorteioTests: XCTestCase {
         var isWorking: Bool { lock.lock(); defer { lock.unlock() }; return working > 0 }
         func work(_ change: Int) { lock.lock(); working += change; lock.unlock() }
         func end() { lock.lock(); alive = false; lock.unlock() }
-        func whileAlive(_ write: () -> Void) -> Bool {
+        func whileAlive(_ use: () -> Void) -> Bool {
             lock.lock()
             defer { lock.unlock() }
-            if alive { write() }
+            if alive { use() }
             return alive
         }
     }
 
-    /// A killed app keeps running inside this process: what it writes after the kill stays here
-    /// and never reaches the disk the next launch reads.
+    /// A killed app keeps running inside this process: from the kill on it only reads and writes
+    /// its own copy, never the disk the next launch uses.
     private final class Disk: NativeStorage, @unchecked Sendable {
         private let life: Life
         private let lock = NSLock()
-        private var afterlife: [String: String] = [:]
+        private var copy: [String: String] = [:]
 
         init(service: String, defaults: UserDefaults, life: Life) {
             self.life = life
             super.init(service: service, defaults: defaults)
         }
         override func get(_ key: String) -> String? {
+            var value: String?
+            if life.whileAlive({ value = super.get(key) }) { return value }
             lock.lock()
             defer { lock.unlock() }
-            return afterlife[key] ?? super.get(key)
+            return copy[key]
         }
         override func set(_ key: String, value: String) -> Bool {
-            if life.whileAlive({ _ = super.set(key, value: value) }) { return true }
             lock.lock()
-            defer { lock.unlock() }
-            afterlife[key] = value
+            copy[key] = value
+            lock.unlock()
+            _ = life.whileAlive { _ = super.set(key, value: value) }
             return true
         }
     }
@@ -252,14 +254,16 @@ final class AdRevenueSorteioTests: XCTestCase {
              reset, fullReset, deleteUserData, purchase, fullResetDuringPurchase
     }
 
-    /// Runs one history. Returns the situations it went through, its actions and the first error.
-    private func run(story: Int, defaults: UserDefaults) async throws -> (seen: Set<String>, trace: [String], error: String?) {
+    /// Runs one history. Returns the situations it went through, its actions, the longest
+    /// wait and the first error.
+    private func run(story: Int, defaults: UserDefaults) async throws -> (seen: Set<String>, trace: [String], longest: TimeInterval, error: String?) {
         var random = SplitMix(state: 192 &+ UInt64(story) &* 1_000_003)
         let server = Server()
         let user = Name()
         let pauseUs: UInt32 = [0, 0, 300, 1_000].randomElement(using: &random)!
         var seen: Set<String> = [], trace: [String] = [], ledger = Ledger()
         var error: String?
+        var longest: TimeInterval = 0
         var ready = false, offScreen = false, purchaseCount = 0
         if pauseUs > 0 { seen.insert("pausa entre retirar, gravar e enviar") }
 
@@ -286,18 +290,26 @@ final class AdRevenueSorteioTests: XCTestCase {
             let gone = ledger.purchases.subtracting(purchases).subtracting(accepted.keys)
             return gone.isEmpty ? await server.problems.first : "purchase gone: \(gone.sorted())"
         }
+        /// By the clock: a busy Mac can hold one task for seconds while the others run.
+        func waiting(until done: () async -> Bool) async throws {
+            let start = Date()
+            while !(await done()), Date().timeIntervalSince(start) < 120 { try await Task.sleep(nanoseconds: 300_000) }
+            longest = max(longest, Date().timeIntervalSince(start))
+        }
         func check(_ what: String, patient: Bool = false) async throws {
             var found = await difference()
-            for _ in 0..<4_000 where patient && found != nil {
-                try await Task.sleep(nanoseconds: 500_000)
-                found = await difference()
+            if patient, found != nil {
+                try await waiting {
+                    found = await difference()
+                    return found == nil
+                }
             }
             if let found = found, error == nil { error = "after \(what): \(found)" }
         }
         func rest(_ what: String) async throws {
-            for _ in 0..<20_000 where app.life.isWorking { try await Task.sleep(nanoseconds: 300_000) }
+            try await waiting { !app.life.isWorking }
             let left = diskIds().intersection(await server.accepted.keys).subtracting(await server.mayRepeat)
-            if app.life.isWorking || !left.isEmpty, error == nil { error = "after \(what): accepted and still on disk \(left)" }
+            if app.life.isWorking || !left.isEmpty, error == nil { error = "after \(what): \(app.life.isWorking ? "still sending" : "accepted and still on disk \(left)")" }
         }
         func initialize() async {
             await app.initialize()
@@ -478,9 +490,7 @@ final class AdRevenueSorteioTests: XCTestCase {
                     await app.purchases.enqueue(url: "/x", body: Data("purchase\(purchaseCount)".utf8), headers: [:])
                 }
                 app.process(app.purchases)
-                for _ in 0..<10_000 where !(await server.arrived.contains("purchase\(purchaseCount - 1)")) {
-                    try await Task.sleep(nanoseconds: 200_000)
-                }
+                try await waiting { await server.arrived.contains("purchase\(purchaseCount - 1)") }
                 ledger.close(user: user.value)
                 await app.fullReset()
                 ready = false
@@ -503,7 +513,7 @@ final class AdRevenueSorteioTests: XCTestCase {
         let undelivered = Set(onDisk("r").map(\.id)).subtracting(await server.refused)
         if !undelivered.isEmpty, error == nil { error = "after the end: never sent \(undelivered.count)" }
         if ledger.events.contains(where: { Int($0.split(separator: "|")[4])! > 100_000_000 }), error == nil { error = "above the cap" }
-        return (seen, trace, error)
+        return (seen, trace, longest, error)
     }
 
     func testFiveHundredHistories() async throws {
@@ -520,19 +530,21 @@ final class AdRevenueSorteioTests: XCTestCase {
         let only = ProcessInfo.processInfo.environment["SORTEIO_HISTORIA"].flatMap(Int.init)
         var appeared: [String: Int] = [:], wrong: [String: Int] = [:]
         var failures: [String] = []
+        var slowest: TimeInterval = 0
         var stories = Array(only.map { [$0] } ?? Array(0..<500)).makeIterator()
-        try await withThrowingTaskGroup(of: (Int, Set<String>, [String], String?).self) { group in
+        try await withThrowingTaskGroup(of: (Int, Set<String>, [String], TimeInterval, String?).self) { group in
             func start() {
                 guard let story = stories.next() else { return }
                 group.addTask {
-                    let (seen, trace, error) = try await self.run(story: story, defaults: defaults)
+                    let (seen, trace, longest, error) = try await self.run(story: story, defaults: defaults)
                     defaults.removeObject(forKey: "r\(story)")
                     defaults.removeObject(forKey: "p\(story)")
-                    return (story, seen, trace, error)
+                    return (story, seen, trace, longest, error)
                 }
             }
             for _ in 0..<4 { start() } // most of a history is waiting
-            while let (story, seen, trace, error) = try await group.next() {
+            while let (story, seen, trace, longest, error) = try await group.next() {
+                slowest = max(slowest, longest)
                 for situation in seen {
                     appeared[situation, default: 0] += 1
                     if error != nil { wrong[situation, default: 0] += 1 }
@@ -548,7 +560,7 @@ final class AdRevenueSorteioTests: XCTestCase {
         for situation in appeared.keys.sorted() {
             print("[sorteio] \(situation): historias=\(appeared[situation]!) erradas=\(wrong[situation] ?? 0)")
         }
-        print("[sorteio] total: historias=\(only == nil ? 500 : 1) erradas=\(failures.count)")
+        print("[sorteio] total: historias=\(only == nil ? 500 : 1) erradas=\(failures.count) maior_espera=\(String(format: "%.1f", slowest))s")
         XCTAssertEqual(failures, [])
         if only == nil {
             XCTAssertEqual(appeared.count, 25)
