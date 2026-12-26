@@ -31,6 +31,17 @@ final class PurchaseLedger: @unchecked Sendable {
         let productId: String
         let from: Double
         let until: Double
+        /// Hash of the account token it was bought under, when there was one.
+        let token: String?
+    }
+
+    /// A consumable paid and not handed over yet: the store does not give it back once finished.
+    struct Owed: Codable {
+        let transactionId: String
+        let productId: String
+        /// `nil`: its user was erased, so it is of whoever taps next on this device.
+        var distinctId: String?
+        let purchasedAt: Double
     }
 
     private struct State: Codable {
@@ -44,13 +55,16 @@ final class PurchaseLedger: @unchecked Sendable {
         /// Who opened the store sheet on this device. The App Store delivers a purchase to
         /// every device of the Apple ID, whoever is using it.
         var buyers: [String]?
-        /// Only of who had no account token: with one, the token tells it is not the current user.
         var erased: [Erased]?
+        var owed: [Owed]?
+        /// Consumables already handed over: one still open in the store may come back.
+        var delivered: [String]?
     }
 
     /// What was known when the sheet opened, to tell a new sale from an earlier one.
     struct BeforeSheet {
         let recorded: Set<String>
+        let delivered: Set<String>
         /// An attempt the store never answered, about to be replaced by the new one.
         let attempt: Intent?
     }
@@ -59,6 +73,8 @@ final class PurchaseLedger: @unchecked Sendable {
     private let lock = NSLock()
     private var state: State
     private var claimed: Set<String> = []
+    /// Erased in this process: a sheet opened before may still answer for them.
+    private var forgotten: Set<String> = []
     /// Open purchase ("slot:productId") → the only transaction that may answer it.
     private var reserved: [String: String] = [:]
 
@@ -105,7 +121,11 @@ final class PurchaseLedger: @unchecked Sendable {
 
     func beforeSheet(_ productId: String) -> BeforeSheet {
         locked {
-            BeforeSheet(recorded: claimed.union(state.emitted), attempt: state.attempts[productId])
+            BeforeSheet(
+                recorded: claimed.union(state.emitted),
+                delivered: Set(state.delivered ?? []),
+                attempt: state.attempts[productId]
+            )
         }
     }
 
@@ -117,18 +137,24 @@ final class PurchaseLedger: @unchecked Sendable {
     /// `deleteUserData()`: a late approval must not recreate the erased user on the server.
     func forgetBuyer(_ distinctId: String) {
         mutate { state in
-            if Self.accountToken(for: distinctId) == nil {
-                let open: [([String: Intent], Double)] = [
-                    (state.pending, Self.intentMaxAgeMs),
-                    (state.attempts, Self.attemptWindowMs),
-                    (state.failed ?? [:], Self.failedWindowMs),
-                ]
-                for (intents, window) in open {
-                    for (productId, intent) in intents where intent.distinctId == distinctId {
-                        let erased = Erased(productId: productId, from: intent.at, until: intent.at + window)
-                        state.erased = (state.erased ?? []) + [erased]
-                    }
+            forgotten.insert(distinctId)
+            let token = Self.hash(Self.accountToken(for: distinctId))
+            let open: [([String: Intent], Double)] = [
+                (state.pending, Self.intentMaxAgeMs),
+                // Its sheet may still answer "pending".
+                (state.attempts, Self.intentMaxAgeMs),
+                (state.failed ?? [:], Self.failedWindowMs),
+            ]
+            for (intents, window) in open {
+                for (productId, intent) in intents where intent.distinctId == distinctId {
+                    let erased = Erased(
+                        productId: productId, from: intent.at, until: intent.at + window, token: token
+                    )
+                    state.erased = (state.erased ?? []) + [erased]
                 }
+            }
+            for index in (state.owed ?? []).indices where state.owed?[index].distinctId == distinctId {
+                state.owed?[index].distinctId = nil
             }
             state.buyers = state.buyers?.filter { $0 != distinctId }
             state.attempts = state.attempts.filter { $0.value.distinctId != distinctId }
@@ -137,14 +163,69 @@ final class PurchaseLedger: @unchecked Sendable {
         }
     }
 
-    /// Bought by a user erased since, under no account token.
-    func isErased(productId: String, purchaseDate: Date) -> Bool {
+    /// Erased since this process started.
+    func wasForgotten(_ distinctId: String?) -> Bool {
+        guard let distinctId else { return false }
+        return locked { forgotten.contains(distinctId) }
+    }
+
+    /// Started here by a user erased since.
+    func isErased(productId: String, purchaseDate: Date, token: UUID?) -> Bool {
         let purchasedMs = purchaseDate.timeIntervalSince1970 * 1000
+        let hash = Self.hash(token)
         return locked {
             (state.erased ?? []).contains {
-                $0.productId == productId && purchasedMs >= $0.from - Self.clockSlackMs && purchasedMs <= $0.until
+                $0.productId == productId && $0.token == hash
+                    && purchasedMs >= $0.from - Self.clockSlackMs && purchasedMs <= $0.until
             }
         }
+    }
+
+    private static func hash(_ token: UUID?) -> String? {
+        token.map { deterministicUUID("erased:\($0.uuidString)") }
+    }
+
+    // MARK: - Consumables to hand over
+
+    /// Written before the store forgets the purchase, and kept until `markDelivered`.
+    func owe(_ transactionId: String, productId: String, to distinctId: String?, purchaseDate: Date) {
+        mutate { state in
+            let owed = state.owed ?? []
+            guard state.delivered?.contains(transactionId) != true,
+                  !owed.contains(where: { $0.transactionId == transactionId }) else { return }
+            let entry = Owed(
+                transactionId: transactionId, productId: productId, distinctId: distinctId,
+                purchasedAt: purchaseDate.timeIntervalSince1970 * 1000
+            )
+            state.owed = Array((owed + [entry]).suffix(Self.maxIds))
+        }
+    }
+
+    func owed(_ productId: String, to distinctId: String?) -> Owed? {
+        locked {
+            state.owed?.first { $0.productId == productId && ($0.distinctId == nil || $0.distinctId == distinctId) }
+        }
+    }
+
+    func isOwed(_ transactionId: String, toOtherThan distinctId: String?) -> Bool {
+        locked {
+            (state.owed ?? []).contains {
+                $0.transactionId == transactionId && $0.distinctId != nil && $0.distinctId != distinctId
+            }
+        }
+    }
+
+    func markDelivered(_ transactionId: String) {
+        mutate { state in
+            guard state.owed?.contains(where: { $0.transactionId == transactionId }) == true else { return }
+            state.owed?.removeAll { $0.transactionId == transactionId }
+            state.delivered = Array(((state.delivered ?? []) + [transactionId]).suffix(Self.maxIds))
+        }
+    }
+
+    /// Refunded before it was handed over.
+    func dropOwed(_ transactionId: String) {
+        mutate { state in state.owed?.removeAll { $0.transactionId == transactionId } }
     }
 
     /// The purchase about to open the store sheet. `nil` when it did not reach the disk: without

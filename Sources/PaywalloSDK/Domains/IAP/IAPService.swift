@@ -21,6 +21,7 @@ struct IncomingTransaction {
     var appAccountToken: UUID?
     /// Not `isPurchase`, but the store did not call it a renewal either.
     var isUnexplained = false
+    var isConsumable = false
 }
 #endif
 
@@ -36,15 +37,14 @@ public enum ValidationFailureKind {
 
 public final class IAPService: @unchecked Sendable {
     private let apiClient: ApiClient
-    /// `productsCache`, `inFlight`, `abandoned` and `delivered` are reached from any thread: under `stateLock`.
+    /// `productsCache`, `inFlight`, `abandoned` and `awaitingReceipt` are reached from any thread: under `stateLock`.
     private let stateLock = NSLock()
     private var productsCache: [String: Product] = [:]
     private var inFlight: (token: UUID, productId: String, isConsumable: Bool)?
     /// Consumables whose store call never answered: only they stay closed to a new tap.
     private var abandoned: [UUID: String] = [:]
-    /// Consumables already handed over: `purchase()` answered with success, or the open paywall
-    /// was told of the approval.
-    private var delivered: Set<String> = []
+    /// Product → consumable shown to a paywall that has not said yet it took it.
+    private var awaitingReceipt: [String: String] = [:]
     private var debug: Bool
     private(set) var transactionEmitter: TransactionEmitter?
     let ledger: PurchaseLedger
@@ -186,11 +186,13 @@ public final class IAPService: @unchecked Sendable {
         }
     }
 
-    /// `nil` while another purchase is running.
-    func beginPurchase(_ productId: String) -> UUID? {
+    /// `nil` while another purchase is running. A consumable the store never answered for is
+    /// free again once it is known to be paid: the tap hands it over, without the store.
+    func beginPurchase(_ productId: String, buyer: String? = nil) -> UUID? {
         stateLock.lock()
         defer { stateLock.unlock() }
-        guard inFlight == nil, !abandoned.values.contains(productId) else { return nil }
+        guard inFlight == nil,
+              !abandoned.values.contains(productId) || ledger.owed(productId, to: buyer) != nil else { return nil }
         let token = UUID()
         inFlight = (token, productId, true)
         return token
@@ -209,16 +211,27 @@ public final class IAPService: @unchecked Sendable {
         abandoned[token] = nil
     }
 
-    private func deliveredSoFar() -> Set<String> {
+    private func awaitReceipt(_ productId: String, _ transactionId: String) {
         stateLock.lock()
         defer { stateLock.unlock() }
-        return delivered
+        awaitingReceipt[productId] = transactionId
     }
 
-    private func markDelivered(_ transactionId: String) {
+    /// The paywall took the purchase of this product. Without this a consumable stays owed.
+    func confirmReceipt(_ productId: String) {
         stateLock.lock()
-        defer { stateLock.unlock() }
-        delivered.insert(transactionId)
+        let transactionId = awaitingReceipt.removeValue(forKey: productId)
+        stateLock.unlock()
+        if let transactionId { ledger.markDelivered(transactionId) }
+    }
+
+    /// The answer of `purchase()` is the delivery, except to a paywall, which may be gone.
+    private func handOver(_ productId: String, _ transactionId: String, needsReceipt: Bool) {
+        if needsReceipt {
+            awaitReceipt(productId, transactionId)
+        } else {
+            ledger.markDelivered(transactionId)
+        }
     }
 
     /// The paywall gave up on the running purchase, whose store call may never answer. The
@@ -359,21 +372,34 @@ public final class IAPService: @unchecked Sendable {
         await purchase(productId: productId, distinctId: distinctId, paywallId: placement, variantId: variantKey)
     }
 
-    func purchase(productId: String, distinctId: String?, paywallId: String?, variantId: String?) async -> PurchaseResult {
-        guard let token = beginPurchase(productId) else {
+    /// `needsReceipt`: a consumable only counts as handed over after `confirmReceipt`.
+    func purchase(
+        productId: String, distinctId: String?, paywallId: String?, variantId: String?, needsReceipt: Bool = false
+    ) async -> PurchaseResult {
+        // The buyer is who taps, even if the user changes before the approval.
+        let buyer = distinctId.flatMap { $0.isEmpty ? nil : $0 } ?? transactionEmitter?.distinctId()
+        guard let token = beginPurchase(productId, buyer: buyer) else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "A purchase is already in progress.")
             return PurchaseResult(success: false, error: error)
         }
 
         defer { endPurchase(token) }
+        // Paid before and never handed over: the sheet would charge it again. The sale goes
+        // out on its own; the signed receipt is not kept.
+        if let paid = ledger.owed(productId, to: buyer) {
+            handOver(productId, paid.transactionId, needsReceipt: needsReceipt)
+            return PurchaseResult(success: true, purchase: Purchase(
+                productId: productId, transactionId: paid.transactionId, transactionDate: paid.purchasedAt,
+                receipt: "", platform: .ios
+            ))
+        }
         transactionEmitter?.emitCheckoutStarted(productId: productId)
 
         #if canImport(StoreKit)
         if #available(iOS 15.0, macOS 12.0, *) {
-            // The buyer is who taps, even if the user changes before the approval.
-            let buyer = distinctId.flatMap { $0.isEmpty ? nil : $0 } ?? transactionEmitter?.distinctId()
             return await performStoreKitPurchase(
-                token: token, productId: productId, distinctId: buyer, paywallId: paywallId, variantId: variantId
+                token: token, productId: productId, tappedBy: buyer, paywallId: paywallId, variantId: variantId,
+                needsReceipt: needsReceipt
             )
         } else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.storeNotAvailable)
@@ -405,9 +431,10 @@ public final class IAPService: @unchecked Sendable {
     private func performStoreKitPurchase(
         token: UUID,
         productId: String,
-        distinctId: String?,
+        tappedBy: String?,
         paywallId: String?,
-        variantId: String?
+        variantId: String?,
+        needsReceipt: Bool
     ) async -> PurchaseResult {
         // Find StoreKit product
         let found: Any?
@@ -432,7 +459,8 @@ public final class IAPService: @unchecked Sendable {
         // Written before the sheet opens: if the app dies before the result comes back, the
         // redelivered transaction is still recognised as this new sale.
         let before = ledger.beforeSheet(productId)
-        let handedOver = deliveredSoFar()
+        // Erased while the product was looked up.
+        let distinctId = ledger.wasForgotten(tappedBy) ? transactionEmitter?.distinctId() : tappedBy
         guard let attempt = ledger.recordIntent(
             productId, distinctId: distinctId, paywallId: paywallId, variantId: variantId
         ) else {
@@ -472,21 +500,30 @@ public final class IAPService: @unchecked Sendable {
         )
 
         let sale = SaleFacts(transaction: transaction, storeProduct: product, cached: getProduct(productId))
+        let wasErased = ledger.wasForgotten(distinctId)
+        if transaction.isConsumable, transaction.ownershipType == .purchased {
+            ledger.owe(
+                sale.transactionId, productId: productId, to: wasErased ? nil : distinctId,
+                purchaseDate: transaction.purchaseDate
+            )
+        }
         // Recording the event is local, so the buyer does not wait for the network here.
         let isNewSale = await settleSheet(
-            transaction, sale, distinctId: distinctId, paywallId: paywallId, variantId: variantId, before: before
+            transaction, sale, distinctId: distinctId, wasErased: wasErased, paywallId: paywallId,
+            variantId: variantId, before: before
         )
         if !isNewSale { ledger.closeAttempt(productId, attempt) }
         // The store hands back a consumable still open in place of a new one. Approved while this
         // sheet was open, it is the answer to it.
         if transaction.isConsumable {
-            if handedOver.contains(sale.transactionId) {
+            if before.delivered.contains(sale.transactionId)
+                || ledger.isOwed(sale.transactionId, toOtherThan: distinctId) {
                 let error = PurchaseErrorFactory.create(
                     PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
                 )
                 return failed(error, productId: productId, paywallId: paywallId, attempt: attempt)
             }
-            markDelivered(sale.transactionId)
+            handOver(productId, sale.transactionId, needsReceipt: needsReceipt)
         }
 
         var result = PurchaseResult(success: true, purchase: purchase)
@@ -502,6 +539,7 @@ public final class IAPService: @unchecked Sendable {
         _ transaction: any VerifiedTransaction,
         _ facts: SaleFacts,
         distinctId: String?,
+        wasErased: Bool,
         paywallId: String?,
         variantId: String?,
         before: PurchaseLedger.BeforeSheet
@@ -514,21 +552,34 @@ public final class IAPService: @unchecked Sendable {
         let token = transaction.appAccountToken
         // The sheet sends the token of who taps: under another one it was bought before.
         let hasOtherToken = token != nil && token != PurchaseLedger.accountToken(for: distinctId)
-        // Of nobody known here: recorded, but not taken as an answer to a purchase. Only a
-        // consumable is finished: while open, the store returns it in place of a new one.
-        func settleOther() async {
+        // Of nobody known here: recorded, but not taken as an answer to a purchase. Finished only
+        // when started here, or a consumable: while open, the store returns it in place of a new one.
+        func settleOther(isOurs: Bool) async {
             if transaction.isRenewal { sale.kind = "renewed" }
-            sale.distinctId = distinctId
+            sale.distinctId = wasErased ? nil : distinctId
             sale.isOtherAccount = true
-            await settle(sale, paywallId: nil, variantId: nil, finish: transaction.isConsumable ? finish : {})
+            await settle(sale, paywallId: nil, variantId: nil, finish: isOurs || transaction.isConsumable ? finish : {})
         }
+        let isOfErased = ledger.isErased(
+            productId: sale.productId, purchaseDate: transaction.purchaseDate, token: token
+        )
         if hasOtherToken {
             let buyer = self.buyer(of: token)
             if buyer == nil, !isRecordedSale(sale.transactionId) {
-                await settleOther()
+                await settleOther(isOurs: isOfErased)
                 return false
             }
             owner = buyer ?? distinctId
+        }
+
+        let age = transaction.signedDate.timeIntervalSince(transaction.purchaseDate)
+        // `deleteUserData()` with the sheet open: nothing goes out under the erased name.
+        if wasErased, owner == distinctId {
+            let mayBeOld = age > Self.newPurchaseSeconds && !transaction.isRenewal
+                && !before.recorded.contains(sale.transactionId)
+            if mayBeOld, !(await isStillOpen(transaction.id)) { return false }
+            await settleOther(isOurs: true)
+            return false
         }
 
         if transaction.isRenewal || before.recorded.contains(sale.transactionId) {
@@ -537,7 +588,6 @@ public final class IAPService: @unchecked Sendable {
             return false
         }
 
-        let age = transaction.signedDate.timeIntervalSince(transaction.purchaseDate)
         if age > Self.newPurchaseSeconds {
             // An earlier purchase, never recorded: with a trace of ours it is a sale that got lost.
             if let lost = ledger.earlierIntent(
@@ -552,8 +602,8 @@ public final class IAPService: @unchecked Sendable {
             var isOpen = ledger.isOwned(sale.transactionId)
             if !isOpen { isOpen = await isStillOpen(transaction.id) }
             guard isOpen else { return false }
-            if token == nil, ledger.isErased(productId: sale.productId, purchaseDate: transaction.purchaseDate) {
-                await settleOther()
+            if isOfErased {
+                await settleOther(isOurs: true)
                 return false
             }
             if hasOtherToken {
@@ -690,7 +740,8 @@ public final class IAPService: @unchecked Sendable {
             finish: { await StoreKitManager.shared.finishOnce(transaction) },
             isOwnPurchase: transaction.ownershipType == .purchased,
             appAccountToken: transaction.appAccountToken,
-            isUnexplained: transaction.isUnexplained
+            isUnexplained: transaction.isUnexplained,
+            isConsumable: transaction.isConsumable
         )
     }
 
@@ -731,12 +782,20 @@ public final class IAPService: @unchecked Sendable {
         let buyer = self.buyer(of: update.appAccountToken)
         // Another device of the same Apple ID, another SDK with its own token, or a user erased
         // since. It still goes out: the server links the sale of the webhook to the user through it.
-        let isOfNobodyHere = update.appAccountToken != nil
-            ? buyer == nil
-            : update.isPurchase && ledger.isErased(productId: update.productId, purchaseDate: update.purchaseDate)
+        let isOfErased = update.isPurchase && ledger.isErased(
+            productId: update.productId, purchaseDate: update.purchaseDate, token: update.appAccountToken
+        )
+        let isOfNobodyHere = update.appAccountToken != nil ? buyer == nil : isOfErased
         let isOtherAccount = isOfNobodyHere && intent == nil && !isRecordedSale(update.transactionId)
         if intent != nil { ledger.markOwned(update.transactionId) }
-        let finish = ledger.isOwned(update.transactionId) ? update.finish : {}
+        if update.isConsumable, update.type == .renewed, intent != nil || isOfErased {
+            ledger.owe(
+                update.transactionId, productId: update.productId, to: intent?.distinctId,
+                purchaseDate: update.purchaseDate
+            )
+        }
+        if update.type == .refunded { ledger.dropOwed(update.transactionId) }
+        let finish = isOfErased || ledger.isOwned(update.transactionId) ? update.finish : {}
 
         // Died between recording and forgetting the purchase: it is not open anymore.
         if emitted, intent != nil { ledger.clearIntent(update.productId) }
@@ -759,9 +818,9 @@ public final class IAPService: @unchecked Sendable {
             }
             if intent != nil {
                 ledger.clearIntent(update.productId)
-                let observers = currentApprovalObservers()
-                if !observers.isEmpty { markDelivered(update.transactionId) }
-                observers.forEach { $0(update.productId) }
+                // The open paywall may be of another product: it is delivered when it says so.
+                if update.isConsumable { awaitReceipt(update.productId, update.transactionId) }
+                currentApprovalObservers().forEach { $0(update.productId) }
             }
             if update.type == .renewed { return }
         }

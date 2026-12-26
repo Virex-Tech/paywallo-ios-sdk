@@ -105,6 +105,37 @@ final class SessionManagerTests: XCTestCase {
         XCTAssertNotEqual(first, second)
     }
 
+    // MARK: - A visit is not every return to the app
+
+    func testVisit_isTheColdStartOrAfterTheTimeoutAway() async throws {
+        var clock = Date()
+        var visits = 0
+        manager.now = { clock }
+        manager.onVisitStart = { visits += 1 }
+        // The session of an earlier process does not make this one a quick return.
+        await secureStorage.set(PaywalloConstants.currentSessionIdKey, value: "earlier")
+        await secureStorage.set(
+            PaywalloConstants.sessionStartKey, value: String(Int64(Date().timeIntervalSince1970 * 1000) - 60_000)
+        )
+        await manager.restoreIfValid()
+
+        try await manager.startSession(distinctIdProvider: validProvider)
+        XCTAssertEqual(visits, 1)
+
+        for (minutesAway, expected) in [(1.0, 1), (29.0, 1), (31.0, 2), (1.0, 2)] {
+            manager.appLeft()
+            await manager.endSession()
+            clock.addTimeInterval(minutesAway * 60)
+            try await manager.startSession(distinctIdProvider: validProvider)
+            XCTAssertEqual(visits, expected, "\(minutesAway) min")
+        }
+
+        // A long stay without leaving, and a session started by the app.
+        clock.addTimeInterval(3600)
+        try await manager.startSession(distinctIdProvider: validProvider)
+        XCTAssertEqual(visits, 2)
+    }
+
     // MARK: - startSession fails when no distinctId
 
     func testStartSession_noDistinctId_throws() async {

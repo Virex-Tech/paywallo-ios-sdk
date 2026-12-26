@@ -90,6 +90,7 @@ public final class SessionLifecycle {
     private func handleBackground() {
         // Background ALWAYS ends session, regardless of previous state
         isInBackground = true
+        sessionManager.appLeft()
 
         log("App backgrounded — ending session")
 

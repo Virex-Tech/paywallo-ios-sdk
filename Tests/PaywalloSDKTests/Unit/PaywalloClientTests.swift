@@ -294,6 +294,40 @@ final class PaywalloClientTests: XCTestCase {
         XCTAssertNotNil(iap.beginPurchase("pro"))
     }
 
+    // MARK: - the subscription status is of the user of now
+
+    func testSubscriptionStatus_isNeverOfThePreviousUser() async throws {
+        let sleep = RetryTiming.sleep
+        RetryTiming.sleep = { _ in }
+        defer { RetryTiming.sleep = sleep }
+        let client = PaywalloClient.shared
+        try await client.initialize(PaywalloInitConfig(
+            appKey: "pk_test_status",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+        let ways: [(name: String, leave: () async -> Void)] = [
+            ("reset", { await client.reset() }),
+            ("deleteUserData", { await client.deleteUserData() }),
+            ("fullReset", { await client.fullReset() }),
+        ]
+        for way in ways {
+            let active = SubscriptionStatusResponse(hasActiveSubscription: true, subscription: nil)
+            await SubscriptionCache().set(client.getDistinctId(), data: active)
+            let before = await client.hasActiveSubscription()
+            XCTAssertTrue(before, way.name)
+
+            await way.leave()
+
+            let after = await client.hasActiveSubscription()
+            XCTAssertFalse(after, way.name)
+            // The cache of the previous user is dropped in the background.
+            try await Task.sleep(nanoseconds: 200_000_000)
+        }
+    }
+
     // MARK: - reset does not crash before init
 
     func testReset_beforeInit_doesNotCrash() async {

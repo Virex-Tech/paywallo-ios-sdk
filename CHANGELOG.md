@@ -78,7 +78,12 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   compra nova. Venda e renovação de quem comprou neste aparelho vão para essa pessoa.
 - Tocar em comprar o que a família já compartilha fecha como restauração, sem registrar venda.
 - `deleteUserData()` também esquece as compras em aberto do usuário apagado.
-- Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha.
+- Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha,
+  mesmo depois de reabrir o app.
+- Consumível pago que ninguém recebeu (paywall fechado antes da resposta da loja, aprovação com o
+  paywall fechado, app encerrado no meio) é entregue no próximo toque de quem pagou no mesmo
+  produto, sem abrir a loja nem cobrar de novo. Nesse caso `purchase()` devolve `receipt` vazio.
+  Tocar em outro produto não o gasta.
 - A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
   finalizada.
 - Compra aprovada com o paywall aberto não é entregue de novo se a loja a devolver no toque
@@ -91,7 +96,11 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   preço cheio.
 - iOS 15 e 16: reassinatura concluída com o app fechado é reconhecida como a compra em aberto.
 - `reset()` e `deleteUserData()` liberam a compra que a loja nunca respondeu. A compra em aberto
-  de um usuário apagado, aprovada depois, sai com `other_account: true` também sem token.
+  de um usuário apagado, aprovada depois, sai com `other_account: true` também sem token, e é
+  finalizada. Vale também para a folha da loja que estava aberta no `deleteUserData()`.
+- O placement `session_start` dispara ao abrir o app ou depois de 30 minutos fora, não a cada
+  volta. Os eventos de sessão não mudaram.
+- Depois de `fullReset()`, `hasActiveSubscription()` não responde mais pelo usuário anterior.
 - Restaurar no paywall: vale qualquer assinatura ativa, ou compra única de um produto do paywall.
 - Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.
 - Compra que a loja devolve como cancelada ou com erro e cobra em seguida (até 1 h) é

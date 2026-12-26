@@ -397,7 +397,7 @@ public final class PaywalloClient {
         // a prerequisite for Apple to generate any postback for the installation at all.
         await setupSkan(config)
 
-        sessionManager.onSessionStart = { [weak self] in
+        sessionManager.onVisitStart = { [weak self] in
             guard let engine = self?.placementEngine else { return }
             Task { @MainActor in engine.fire("session_start") }
         }
@@ -480,12 +480,12 @@ public final class PaywalloClient {
             await resolveSessionFlags(api: api, keys: sessionFlagConfig.keys)
         }
 
-        // 18. Mark ready
+        // 18. Mark ready. The status is of this user from the first question on.
+        subscriptionManager.setUserId(identityManager.getDistinctId())
         isReadyFlag = true
 
         // 19. Preload subscription status (fire-and-forget)
         Task {
-            self.subscriptionManager.setUserId(self.identityManager.getDistinctId())
             _ = await self.subscriptionManager.hasActiveSubscription()
         }
 
@@ -622,11 +622,12 @@ public final class PaywalloClient {
         if let api = apiClient, !distinctId.isEmpty {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
-        await identityManager.deleteUserData()
+        // Before the wipe, which takes a while: a sale arriving meanwhile must not use the old name.
         PurchaseLedger.shared.forgetBuyer(distinctId)
-        iapService?.abandonPurchase()
+        await identityManager.deleteUserData()
         // The cached status of the erased user goes with it.
         subscriptionManager.setUserId(identityManager.getDistinctId())
+        iapService?.abandonPurchase()
         await placementEngine.clear()
     }
 
@@ -1229,7 +1230,8 @@ public final class PaywalloClient {
                     productId: storeId,
                     distinctId: self?.identityManager.getDistinctId(),
                     paywallId: paywallId,
-                    variantId: variantId
+                    variantId: variantId,
+                    needsReceipt: true
                 )
                 return PaywallPurchaseStatus(result)
             },
@@ -1240,6 +1242,7 @@ public final class PaywalloClient {
                 return await iap.restoresAccess(on: storeIds)
             },
             abandonPurchase: { iap.abandonPurchase() },
+            purchaseReceived: { iap.confirmReceipt($0) },
             onPurchaseApproved: { iap.onPurchaseApproved($0) },
             track: { [weak self] name, properties in
                 self?.eventBatcher.enqueue(name: name, properties: properties, priority: .critical)
@@ -1289,11 +1292,11 @@ public final class PaywalloClient {
     /// SDK stays ready — matches RN `doReset()`.
     public func reset() async {
         await identityManager.reset()
+        // Update subscription manager to new distinct ID.
+        subscriptionManager.setUserId(identityManager.getDistinctId())
         await subscriptionCache.invalidateAll()
         // Invalidate local push token (previous user's mapping). No server call — that's opt-out.
         await notificationsManager?.invalidateLocalToken()
-        // Update subscription manager to new distinct ID.
-        subscriptionManager.setUserId(identityManager.getDistinctId())
         // A store sheet that never answered must not keep the next user from buying.
         iapService?.abandonPurchase()
         await placementEngine.clear()
@@ -1308,6 +1311,8 @@ public final class PaywalloClient {
         sessionLifecycle = nil
         sessionTracking = nil
         await identityManager.reset()
+        // It outlives the reset, with the previous user's status in memory.
+        subscriptionManager.setUserId(nil)
         await subscriptionCache.invalidateAll()
         await PendingRetry.shared.dispose()
         stopSuperwallBridge()

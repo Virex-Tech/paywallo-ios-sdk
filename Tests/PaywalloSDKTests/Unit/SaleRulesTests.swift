@@ -729,10 +729,62 @@ final class SaleRulesTests: XCTestCase {
 
             XCTAssertEqual(spy.sent, ["\(slot):completed:current"])
             XCTAssertEqual(spy.others, [slot], "without a token, it still is not the current user's")
+            XCTAssertEqual(finished.value - finishedBefore, 1, "started here")
             XCTAssertNil(spy.last?["paywall_id"])
             let reopened = PurchaseLedger(storage: storage)
             XCTAssertNil(reopened.intent(productId: "p", purchaseDate: Date()), slot)
             XCTAssertEqual(reopened.intent(productId: "other", purchaseDate: Date())?.distinctId, "kept", slot)
+        }
+    }
+
+    func testAPendingPurchaseOfAnErasedUserIsFinished() async {
+        let token = UUID()
+        ledger.recordIntent("p", distinctId: token.uuidString)
+        ledger.markPending("p")
+        ledger.forgetBuyer(token.uuidString)
+
+        await service.process(delivery("another", token: UUID()))
+        XCTAssertEqual(finished.value, 0, "started by someone else")
+        await service.process(delivery("t1", token: token))
+
+        XCTAssertEqual(spy.sent, ["another:completed:current", "t1:completed:current"])
+        XCTAssertEqual(spy.others.sorted(), ["another", "t1"])
+        XCTAssertEqual(finished.value, 1)
+        XCTAssertEqual(storage.get(PurchaseLedger.storageKey)?.contains(token.uuidString), false)
+    }
+
+    func testTheSheetAnswersAfterItsUserWasErased() async {
+        for token in [UUID(), nil] {
+            for isConsumable in [false, true] {
+                setSpy()
+                let user = token?.uuidString ?? "plain-id"
+                // Each round needs its own ledger: an erased user does not come back.
+                ledger = PurchaseLedger(storage: storage)
+                service = makeService()
+                let id = newId()
+                let erasing = ledger!
+                let finished = finished
+                let transaction = FakeTransaction(
+                    id: id, originalID: id, isConsumable: isConsumable, appAccountToken: token,
+                    onFinish: { finished.add() }
+                )
+                service.productLookup = { _ in ["product"] }
+                service.storeSheet = { _, _ in
+                    erasing.forgetBuyer(user)
+                    return (transaction, "jws")
+                }
+
+                let result = await service.purchase(
+                    productId: "p", distinctId: user, paywallId: "pw", variantId: "v"
+                )
+
+                XCTAssertEqual(PaywallPurchaseStatus(result), .restored)
+                XCTAssertEqual(spy.sent, ["\(id):completed:current"])
+                XCTAssertEqual(spy.others, [String(id)])
+                XCTAssertNil(spy.last?["paywall_id"])
+                XCTAssertEqual(finished.value - finishedBefore, 1)
+                XCTAssertEqual(storage.get(PurchaseLedger.storageKey)?.contains(user), false)
+            }
         }
     }
 
@@ -914,7 +966,11 @@ final class SaleRulesTests: XCTestCase {
             let id = newId()
             let transaction = FakeTransaction(id: id, originalID: id, isConsumable: isConsumable)
             var approved: [String] = []
-            let stop = service.onPurchaseApproved { approved.append($0) }
+            let service = service!
+            let stop = service.onPurchaseApproved {
+                approved.append($0)
+                service.confirmReceipt($0)
+            }
             defer { stop() }
             await service.process(service.incoming(transaction, type: .renewed))
             XCTAssertEqual(approved, ["p"])
@@ -924,6 +980,96 @@ final class SaleRulesTests: XCTestCase {
             XCTAssertEqual(PaywallPurchaseStatus(again), isConsumable ? .failed : .restored)
             XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
         }
+    }
+
+    private func coins() -> FakeTransaction {
+        let id = newId()
+        return FakeTransaction(id: id, originalID: id, isConsumable: true)
+    }
+
+    private func relaunch() {
+        ledger = PurchaseLedger(storage: storage)
+        service = makeService()
+    }
+
+    /// Taps to buy and closes the store sheet.
+    private func cancel(_ productId: String, by distinctId: String) async -> PurchaseResult {
+        service.productLookup = { _ in ["product"] }
+        service.storeSheet = { _, _ in throw PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled) }
+        return await service.purchase(productId: productId, distinctId: distinctId, paywallId: "pw", variantId: "v")
+    }
+
+    /// The paywall was closed by force and the store only answered later.
+    func testAConsumablePaidWithThePaywallGoneReachesTheNextTap() async {
+        for fromTheSheet in [true, false] {
+            setSpy()
+            let paid = coins()
+            if fromTheSheet {
+                _ = await buy(paid, needsReceipt: true)
+            } else {
+                open(daysAgo: 0)
+                await service.process(service.incoming(paid, type: .renewed))
+            }
+            relaunch()
+            let opened = Counter()
+
+            let stranger = await cancel("p", by: "someone else")
+            XCTAssertEqual(PaywallPurchaseStatus(stranger), .cancelled, "it is of who paid")
+            let next = await buy(coins(), during: { opened.add() }, needsReceipt: true)
+
+            XCTAssertEqual(opened.value, 0, "charged again")
+            XCTAssertEqual(PaywallPurchaseStatus(next), .purchased)
+            XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+            XCTAssertEqual(spy.sent, ["\(paid.id):completed:buyer"])
+
+            service.confirmReceipt("p")
+            relaunch()
+            let another = await buy(coins(), during: { opened.add() })
+            XCTAssertEqual(opened.value, 1, "delivered once")
+            XCTAssertNotEqual(another.purchase?.transactionId, String(paid.id))
+        }
+    }
+
+    /// The store call hangs, but the listener brings the purchase.
+    func testAnAbandonedConsumableIsFreeOnceItIsPaid() async throws {
+        _ = try XCTUnwrap(service.beginPurchase("p"))
+        service.abandonPurchase()
+        open(daysAgo: 0)
+        XCTAssertNil(service.beginPurchase("p", buyer: "buyer"))
+        let paid = coins()
+
+        await service.process(service.incoming(paid, type: .renewed))
+        let next = await cancel("p", by: "buyer")
+
+        XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+        XCTAssertNil(service.beginPurchase("p", buyer: "buyer"), "the store call still hangs")
+    }
+
+    func testATapOnAnotherProductDoesNotSpendAPaidConsumable() async {
+        open(daysAgo: 0, pending: true)
+        let paid = coins()
+        // The open paywall sells something else.
+        let stop = service.onPurchaseApproved { _ in }
+        await service.process(service.incoming(paid, type: .renewed))
+        stop()
+
+        let other = await cancel("other", by: "buyer")
+        XCTAssertEqual(PaywallPurchaseStatus(other), .cancelled)
+        let next = await cancel("p", by: "buyer")
+
+        XCTAssertTrue(next.success)
+        XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+    }
+
+    func testARefundedConsumableIsNotHandedOver() async {
+        open(daysAgo: 0)
+        let paid = coins()
+        await service.process(service.incoming(paid, type: .renewed))
+        await service.process(service.incoming(paid, type: .refunded))
+
+        let next = await cancel("p", by: "buyer")
+
+        XCTAssertFalse(next.success)
     }
 
     func testTheSameConsumableIsNotDeliveredTwice() async {
@@ -973,7 +1119,7 @@ final class SaleRulesTests: XCTestCase {
 
     /// Taps to buy "p"; the sheet answers with `transaction` after `during`.
     private func buy(
-        _ transaction: FakeTransaction, during: @escaping @Sendable () async -> Void = {}
+        _ transaction: FakeTransaction, during: @escaping @Sendable () async -> Void = {}, needsReceipt: Bool = false
     ) async -> PurchaseResult {
         var answer = transaction
         let finished = finished
@@ -984,7 +1130,9 @@ final class SaleRulesTests: XCTestCase {
             await during()
             return (sent, "jws")
         }
-        return await service.purchase(productId: "p", distinctId: "buyer", paywallId: "pw", variantId: "v")
+        return await service.purchase(
+            productId: "p", distinctId: "buyer", paywallId: "pw", variantId: "v", needsReceipt: needsReceipt
+        )
     }
 
     // MARK: - Where the sheet is anchored

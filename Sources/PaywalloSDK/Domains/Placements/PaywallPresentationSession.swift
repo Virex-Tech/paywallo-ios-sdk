@@ -42,6 +42,8 @@ struct PresentationDependencies {
     var restore: (Set<String>) async -> Bool
     /// The paywall closed while the purchase was still running.
     var abandonPurchase: () -> Void = {}
+    /// The paywall was still there to take the paid product. Otherwise the next tap gets it.
+    var purchaseReceived: (_ storeProductId: String) -> Void = { _ in }
     /// Calls back with the store product id of a pending purchase that got approved.
     var onPurchaseApproved: (@escaping (String) -> Void) -> () -> Void
     var track: (String, [String: AnyCodable]) -> Void
@@ -498,6 +500,7 @@ final class PaywallPresentationSession {
         isPurchasing = false
         guard outcome == nil else { return }
         if entry.approved { return resumeClose() }
+        if let storeId, status == .purchased || status == .restored { dependencies.purchaseReceived(storeId) }
         // Same as a restore: closes even with `closeOnSuccess: false`.
         if status == .restored { return finish(.restored) }
         if status == .purchased {
@@ -570,6 +573,7 @@ final class PaywallPresentationSession {
             return leave()
         }
         entry.approved = true
+        dependencies.purchaseReceived(storeId)
         if entry.closeOnSuccess { return finish(.purchased) }
         stayOpen(entry.productId)
     }

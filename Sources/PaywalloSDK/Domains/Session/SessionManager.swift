@@ -6,7 +6,12 @@ public final class SessionManager {
 
     private var sessionId: String?
     private var sessionStartMs: Int64?
-    var onSessionStart: (() -> Void)?
+    /// A visit of the user: the first session of the process, or one after longer than the
+    /// timeout away. Every return to the app starts a session; not every one is a visit.
+    var onVisitStart: (() -> Void)?
+    private var hasStarted = false
+    private var leftAt: Date?
+    var now: () -> Date = Date.init
 
     private let secureStorage: SecureStorage
     private var debug: Bool
@@ -89,7 +94,17 @@ public final class SessionManager {
         await secureStorage.set(sessionStartKey, value: String(nowMs))
 
         log("Session started: \(newId)")
-        onSessionStart?()
+
+        let wasAway = leftAt.map { now().timeIntervalSince($0) * 1000 >= Double(timeoutMs) } ?? false
+        let isVisit = !hasStarted || wasAway
+        hasStarted = true
+        leftAt = nil
+        if isVisit { onVisitStart?() }
+    }
+
+    /// The app went to the background.
+    func appLeft() {
+        leftAt = now()
     }
 
     // MARK: - End
@@ -147,6 +162,8 @@ public final class SessionManager {
     public func destroy() {
         sessionId = nil
         sessionStartMs = nil
+        hasStarted = false
+        leftAt = nil
     }
 
     // MARK: - Private

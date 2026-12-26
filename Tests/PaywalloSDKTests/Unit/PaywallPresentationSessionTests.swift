@@ -35,6 +35,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
     private var holdRestore = false
     private var closeTimeoutMs = 15_000
     private var abandoned = 0
+    private var received: [String] = []
     private var finished: [Bool] = []
     private var appleProductId: String? = "pro.month"
     private var awaitedProductId: String?
@@ -95,6 +96,9 @@ final class PaywallPresentationSessionTests: XCTestCase {
         dependencies.closeTimeoutMs = closeTimeoutMs
         dependencies.abandonPurchase = { [weak self] in
             MainActor.assertOnMain { self?.abandoned += 1 }
+        }
+        dependencies.purchaseReceived = { [weak self] storeId in
+            MainActor.assertOnMain { self?.received.append(storeId) }
         }
         var events = PresentEvents(
             onVisible: {}, onCustomAction: { _ in }, onCustomPlacement: { _, _ in },
@@ -169,6 +173,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
         let outcome = await result.value
         XCTAssertEqual(outcome, .purchased)
         XCTAssertEqual(bought, ["pro.month"])
+        XCTAssertEqual(received, ["pro.month"])
         XCTAssertEqual(closeEvents(), ["purchased"])
     }
 
@@ -179,9 +184,12 @@ final class PaywallPresentationSessionTests: XCTestCase {
         session.handle(message("purchase", payload: #"{"productId":"uuid-1"}"#))
         await until { surface.notices.count == 1 }
         XCTAssertFalse(surface.dismissed)
+        // Never tapped on this paywall: it does not take it.
+        approve?("coins")
         approve?("pro.month")
         let outcome = await result.value
         XCTAssertEqual(outcome, .purchased)
+        XCTAssertEqual(received, ["pro.month"])
     }
 
     func testAChargeAfterACancelClosesAsPurchased() async {
@@ -342,6 +350,7 @@ final class PaywallPresentationSessionTests: XCTestCase {
         store?.resume()
         try? await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertEqual(closeEvents(), ["dismissed"])
+        XCTAssertTrue(received.isEmpty, "paid with the paywall gone: the next tap gets it")
     }
 
     func testCloseDoesNotWaitForeverForARestore() async {
