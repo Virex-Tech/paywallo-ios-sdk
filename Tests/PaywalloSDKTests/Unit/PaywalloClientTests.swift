@@ -294,6 +294,41 @@ final class PaywalloClientTests: XCTestCase {
         XCTAssertNotNil(iap.beginPurchase("pro"))
     }
 
+    // MARK: - test mode
+
+    func testTheRealSubscriptionComesBeforeTheSimulatedOne() async throws {
+        let sleep = RetryTiming.sleep
+        RetryTiming.sleep = { _ in }
+        defer { RetryTiming.sleep = sleep }
+        let client = PaywalloClient.shared
+        try await client.initialize(PaywalloInitConfig(
+            appKey: "pk_test_mode",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+        let user = client.getDistinctId()
+        client.testMode.answer(until: Date().addingTimeInterval(3600), userId: user)
+        XCTAssertTrue(client.testMode.record("test.month", isTrial: false, buyer: user))
+        let simulated = await client.getSubscription()
+        XCTAssertEqual(simulated?.productId, "test.month")
+        let restored = try await client.restorePurchases()
+        XCTAssertEqual(restored.restoredProducts, ["test.month"])
+
+        await SubscriptionCache().set(user, data: SubscriptionStatusResponse(
+            hasActiveSubscription: true, subscription: TestFactories.makeSubscription(productId: "paid.month")
+        ))
+        let paid = await client.getSubscription()
+        XCTAssertEqual(paid?.productId, "paid.month")
+        client.testMode.clearPurchases()
+        let nothing = try await client.restorePurchases()
+        XCTAssertFalse(nothing.success)
+        XCTAssertTrue(nothing.restoredProducts.isEmpty)
+        let kept = await client.getSubscription()
+        XCTAssertEqual(kept?.productId, "paid.month", "the real restore would have dropped the cache")
+    }
+
     // MARK: - the subscription status is of the user of now
 
     func testSubscriptionStatus_isNeverOfThePreviousUser() async throws {

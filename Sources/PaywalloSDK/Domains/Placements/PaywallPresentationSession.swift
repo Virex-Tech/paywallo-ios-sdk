@@ -11,6 +11,10 @@ protocol PaywallSurface: AnyObject {
     func notify(_ message: String)
     /// Covers the paywall until `answerSurvey` or `dismissSurvey`.
     func showSurvey(_ survey: Survey, labels: SurveyLabels)
+    /// Stays over the paywall while it is open.
+    func showTestBanner(_ text: String)
+    /// The SDK's own sheet, in place of the store's. Answers `cancel` if the paywall leaves first.
+    func askTestPurchase(_ labels: TestModeLabels, hasTrial: Bool) async -> TestPurchaseChoice
     func dismiss() async
 }
 
@@ -63,6 +67,10 @@ struct PresentationDependencies {
     var callbackTimeoutMs = 10_000
     /// The preview opens without prices when the store takes longer.
     var previewPricesMs = 5_000
+    var testMode = TestMode()
+    /// The free trial just started with this store product; `nil` when there is none.
+    var startedTrial: (_ storeProductId: String) async -> StartedTrial? = { _ in nil }
+    var trialReminders = TrialReminders()
 }
 
 /// One presentation, from `present` to its result. No UIKit here, so it is testable.
@@ -77,25 +85,31 @@ final class PaywallPresentationSession {
         /// Who tapped it here: the id may change with the paywall open. The approval of a purchase
         /// anyone else left pending is not of this paywall.
         let buyers: Set<String>
+        let reminder: TrialReminder?
         /// Already settled as paid: what the store answers later does not count.
         var approved = false
 
-        init(productId: String, closeOnSuccess: Bool, buyers: Set<String>) {
+        init(productId: String, closeOnSuccess: Bool, buyers: Set<String>, reminder: TrialReminder? = nil) {
             self.productId = productId
             self.closeOnSuccess = closeOnSuccess
             self.buyers = buyers
+            self.reminder = reminder
         }
     }
 
     private let request: PresentRequest
     private let events: PresentEvents
-    private let dependencies: PresentationDependencies
+    private var dependencies: PresentationDependencies
+    /// The real one: a purchase left pending before the test mode may still be approved.
+    private let takeReceipt: (_ storeProductId: String, _ buyer: String?) -> Void
+    private var isTest = false
     private weak var surface: PaywallSurface?
 
     private var outcome: CloseOutcome?
     private var continuation: CheckedContinuation<CloseOutcome, Never>?
     private var products: Task<PaywallProducts, Never>?
     private var storeIds: [String: String] = [:]
+    private var trialIds: Set<String> = []
     private var dataRequested = false
     private var dataSent = false
     private var storeBusy = false
@@ -122,6 +136,9 @@ final class PaywallPresentationSession {
     private var unconfirmed = false
     /// Approvals that arrived while the store was busy with another request.
     private var lateApprovals: [String] = []
+    /// Of a purchase already confirmed: scheduled once the paywall is gone.
+    /// shortcut: lost if the app dies with the paywall open; keep it on disk if that shows up.
+    private var reminder: (text: TrialReminder, storeId: String, buyer: String)?
 
     /// On screen, with the result already decided.
     private(set) var survey: Survey?
@@ -141,6 +158,31 @@ final class PaywallPresentationSession {
         self.events = events
         self.surface = surface
         self.dependencies = dependencies
+        self.takeReceipt = dependencies.purchaseReceived
+    }
+
+    /// There is no way back until the paywall closes: a `reset()`, another user or the end of the
+    /// mode must not turn the next tap into a real charge.
+    private func enterTestMode() {
+        isTest = true
+        let consumables = request.products.filter { $0.product.type == "consumable" }
+        dependencies = dependencies.simulated(
+            consumables: Set(consumables.compactMap { $0.product.appleProductId }),
+            ask: { [weak self] storeId in await self?.askTestPurchase(storeId) ?? .cancel }
+        )
+        surface?.showTestBanner(TestModeLabels(language: dependencies.language().current).banner)
+        events.onTestMode()
+    }
+
+    /// The server may say who is a tester only after the paywall opened.
+    private func checkTestMode() {
+        if !isTest, dependencies.testMode.isActive { enterTestMode() }
+    }
+
+    private func askTestPurchase(_ storeId: String) async -> TestPurchaseChoice {
+        guard let surface else { return .cancel }
+        let labels = TestModeLabels(language: dependencies.language().current)
+        return await surface.askTestPurchase(labels, hasTrial: trialIds.contains(storeId))
     }
 
     /// Resolves once the paywall left the screen.
@@ -154,6 +196,7 @@ final class PaywallPresentationSession {
     }
 
     private func start() {
+        if request.isTest { enterTestMode() }
         let entries = request.products
         let introOffer = request.settings["introOffer"]?.stringValue ?? "automatic"
         let load = dependencies.loadStoreProducts
@@ -191,8 +234,8 @@ final class PaywallPresentationSession {
         switch message.body {
         case .ready: ready()
         case .close: finish(.declined)
-        case .purchase(let productId, let closeOnSuccess):
-            Task { await self.purchase(productId, closeOnSuccess: closeOnSuccess) }
+        case .purchase(let productId, let closeOnSuccess, let reminder):
+            Task { await self.purchase(productId, closeOnSuccess: closeOnSuccess, reminder: reminder) }
         case .restore: Task { await self.restore() }
         case .openURL(let url, let inApp): dependencies.openURL(url, inApp)
         case .haptic(let style): dependencies.haptic(style)
@@ -330,9 +373,16 @@ final class PaywallPresentationSession {
         guard let continuation, let outcome else { return }
         self.continuation = nil
         let surface = surface
+        let reminder = reminder
+        let dependencies = dependencies
         Task {
             await surface?.dismiss()
             continuation.resume(returning: outcome)
+            guard let reminder, let trial = await dependencies.startedTrial(reminder.storeId) else { return }
+            await dependencies.trialReminders.schedule(
+                reminder.text, trial, userId: reminder.buyer,
+                stillWanted: { dependencies.distinctId() == reminder.buyer }
+            )
         }
     }
 
@@ -426,6 +476,7 @@ final class PaywallPresentationSession {
         // Without a single store product the paywall would show no price.
         guard loaded.resolved || request.isPreview else { return finish(Self.loadFailed) }
         storeIds = loaded.storeIds
+        trialIds = loaded.trialIds
         let language = dependencies.language()
         let slots = request.productSlots.map { slot -> JSONValue in
             var fields: [String: JSONValue] = ["slot": .string(slot.slot), "productId": .string(slot.productId)]
@@ -489,9 +540,10 @@ final class PaywallPresentationSession {
 
     // MARK: - Store
 
-    private func purchase(_ productId: String, closeOnSuccess: Bool) async {
+    private func purchase(_ productId: String, closeOnSuccess: Bool, reminder: TrialReminder?) async {
         guard !isBusy, visibleAt != nil, outcome == nil else { return }
         if request.isPreview { return blockStore(productId) }
+        checkTestMode()
         storeBusy = true
         isPurchasing = true
         lastAttempt += 1
@@ -501,7 +553,9 @@ final class PaywallPresentationSession {
         let storeId = storeIds[productId]
         let buyer = dependencies.distinctId()
         let earlier = storeId.flatMap { attempts[$0]?.buyers } ?? []
-        let entry = Attempt(productId: productId, closeOnSuccess: closeOnSuccess, buyers: earlier.union([buyer]))
+        let entry = Attempt(
+            productId: productId, closeOnSuccess: closeOnSuccess, buyers: earlier.union([buyer]), reminder: reminder
+        )
         var status = PaywallPurchaseStatus.failed
         if let storeId {
             // Before the store: the approval may arrive ahead of the answer.
@@ -518,6 +572,7 @@ final class PaywallPresentationSession {
         if status == .purchased {
             // An approval of this same purchase does not count again.
             entry.approved = true
+            if let storeId { keepReminder(entry, storeId, buyer) }
             if closeOnSuccess { return finish(.purchased) }
             stayOpen(productId)
             return resumeClose()
@@ -547,6 +602,7 @@ final class PaywallPresentationSession {
             blockStore(nil)
             return send("restoreState", ["isRestoring": .bool(false)])
         }
+        checkTestMode()
         storeBusy = true
         events.onStoreStart()
         send("restoreState", ["isRestoring": .bool(true)])
@@ -581,13 +637,19 @@ final class PaywallPresentationSession {
             // Paid with the survey of who gave up on screen: it leaves, and no exit offer.
             guard survey?.showOn == .close else { return }
             entry.approved = true
+            keepReminder(entry, storeId, buyer)
             events.onFinish(true)
             return leave()
         }
         entry.approved = true
-        dependencies.purchaseReceived(storeId, buyer)
+        keepReminder(entry, storeId, buyer)
+        takeReceipt(storeId, buyer)
         if entry.closeOnSuccess { return finish(.purchased) }
         stayOpen(entry.productId)
+    }
+
+    private func keepReminder(_ entry: Attempt, _ storeId: String, _ buyer: String?) {
+        if let text = entry.reminder { reminder = (text, storeId, buyer ?? "") }
     }
 
     private func stayOpen(_ productId: String) {

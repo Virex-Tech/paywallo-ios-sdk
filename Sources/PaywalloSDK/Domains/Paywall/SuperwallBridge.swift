@@ -61,6 +61,15 @@ func swCollapseMatchType(_ raw: String) -> String {
     return raw
 }
 
+/// Mídia paga comprovada: click ID, rede resolvida pelo servidor ou `utm_medium` pago.
+func swHasPaidSignal(_ a: AttributionCapture) -> Bool {
+    if swHasDeviceSideClickId(a) { return true }
+    if let network = a.adNetwork, !network.isEmpty, network != "organic" { return true }
+    guard let medium = a.utmMedium, !medium.isEmpty else { return false }
+    let range = NSRange(medium.startIndex..., in: medium)
+    return paidMediumRegex.firstMatch(in: medium, range: range) != nil
+}
+
 /// Retorna `true` se a atribuição indica que o usuário veio de um link rastreado
 /// nosso. Exportado para testes unitários.
 ///
@@ -70,14 +79,9 @@ func swCollapseMatchType(_ raw: String) -> String {
 /// Também cobre o caminho determinístico do Meta no Android (Meta Install Referrer),
 /// que chega sem clid nenhum e com `utm_medium=UAC_App_Ads`.
 public func swDeriveIsPaid(_ a: AttributionCapture) -> Bool {
-    if swHasDeviceSideClickId(a) { return true }
-    if let network = a.adNetwork, !network.isEmpty, network != "organic" { return true }
     // normalizeAdNetwork, não matchKnownAdNetwork: fonte desconhecida também é
     // tráfego rastreado — só o carimbo de loja/organic/direct fica de fora.
-    if normalizeAdNetwork(a.utmSource) != nil { return true }
-    guard let medium = a.utmMedium, !medium.isEmpty else { return false }
-    let range = NSRange(medium.startIndex..., in: medium)
-    return paidMediumRegex.firstMatch(in: medium, range: range) != nil
+    swHasPaidSignal(a) || normalizeAdNetwork(a.utmSource) != nil
 }
 
 /// Rótulo da rede, do sinal mais forte para o mais fraco. Exportado para testes.

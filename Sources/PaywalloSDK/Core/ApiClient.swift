@@ -4,6 +4,18 @@ import Foundation
 /// Used by /sdk/purchases/validate, /sdk/purchases/status and other V2 endpoints.
 struct V2Envelope<T: Decodable>: Decodable {
     let data: T
+    /// When the server answered, by its own clock.
+    let timestamp: String?
+
+    private enum CodingKeys: String, CodingKey { case data, meta }
+    private enum MetaKeys: String, CodingKey { case timestamp }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        data = try container.decode(T.self, forKey: .data)
+        let meta = try? container.nestedContainer(keyedBy: MetaKeys.self, forKey: .meta)
+        timestamp = try? meta?.decode(String.self, forKey: .timestamp)
+    }
 }
 
 public final class ApiClient {
@@ -526,7 +538,13 @@ public final class ApiClient {
         if let distinctId = distinctId { path += "?distinctId=\(distinctId)" }
         // Server wraps response in V2 envelope: { data: { has_active_subscription, ... }, meta: {...} }
         let response: HttpResponse<V2Envelope<SubscriptionStatusResponse>> = try await get(path: path)
-        return response.data.data
+        var status = response.data.data
+        if let until = status.testModeUntil,
+           let answeredAt = response.data.timestamp.flatMap({ Comparison.isoTime(.string($0)) }) {
+            // Moved to the device's clock, which may be wrong.
+            status.testModeUntil = Date().addingTimeInterval(until.timeIntervalSince1970 - answeredAt / 1000)
+        }
+        return status
     }
 
     // MARK: - Offerings & Plans

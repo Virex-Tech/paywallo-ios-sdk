@@ -12,6 +12,10 @@ public struct AttributionCapture: Codable, Sendable {
     public var tiktokCampaignId: String?
     public var tiktokAdgroupId: String?
     public var tiktokAdId: String?
+    /// Of the ad behind the click, on any network, as the server resolved it.
+    public var campaignId: String?
+    public var adsetId: String?
+    public var adId: String?
     public var installReferrerRaw: String?
     public var installReferrerSource: String?
     public var referrer: String?
@@ -22,6 +26,8 @@ public struct AttributionCapture: Codable, Sendable {
     /// Raw, granular match verdict from the server. Open domain — never validate against a list.
     /// Observed: deterministic_referrer, probabilistic_high/low/ambiguous, geo_exclusive.
     public var matchType: String?
+    /// `utmCampaign` was here before the click the ids came from: it does not name their campaign.
+    var isCampaignInherited: Bool?
     public let capturedAt: String
 
     public init(
@@ -31,6 +37,7 @@ public struct AttributionCapture: Codable, Sendable {
         tiktokCampaignId: String? = nil, tiktokAdgroupId: String? = nil, tiktokAdId: String? = nil,
         installReferrerRaw: String? = nil, installReferrerSource: String? = nil,
         referrer: String? = nil, adNetwork: String? = nil, matchType: String? = nil,
+        campaignId: String? = nil, adsetId: String? = nil, adId: String? = nil,
         capturedAt: String
     ) {
         self.utmSource = utmSource; self.utmMedium = utmMedium; self.utmCampaign = utmCampaign
@@ -39,6 +46,7 @@ public struct AttributionCapture: Codable, Sendable {
         self.tiktokCampaignId = tiktokCampaignId; self.tiktokAdgroupId = tiktokAdgroupId; self.tiktokAdId = tiktokAdId
         self.installReferrerRaw = installReferrerRaw; self.installReferrerSource = installReferrerSource
         self.referrer = referrer; self.adNetwork = adNetwork; self.matchType = matchType
+        self.campaignId = campaignId; self.adsetId = adsetId; self.adId = adId
         self.capturedAt = capturedAt
     }
 }
@@ -55,6 +63,10 @@ public struct AttributionInput {
     public var tiktokCampaignId: String?
     public var tiktokAdgroupId: String?
     public var tiktokAdId: String?
+    /// Of the ad behind the click, on any network, as the server resolved it.
+    public var campaignId: String?
+    public var adsetId: String?
+    public var adId: String?
     public var installReferrerRaw: String?
     public var installReferrerSource: String?
     public var referrer: String?
@@ -67,7 +79,8 @@ public struct AttributionInput {
         fbclid: String? = nil, gclid: String? = nil, ttclid: String? = nil,
         tiktokCampaignId: String? = nil, tiktokAdgroupId: String? = nil, tiktokAdId: String? = nil,
         installReferrerRaw: String? = nil, installReferrerSource: String? = nil,
-        referrer: String? = nil, adNetwork: String? = nil, matchType: String? = nil
+        referrer: String? = nil, adNetwork: String? = nil, matchType: String? = nil,
+        campaignId: String? = nil, adsetId: String? = nil, adId: String? = nil
     ) {
         self.utmSource = utmSource; self.utmMedium = utmMedium; self.utmCampaign = utmCampaign
         self.utmContent = utmContent; self.utmTerm = utmTerm
@@ -75,6 +88,7 @@ public struct AttributionInput {
         self.tiktokCampaignId = tiktokCampaignId; self.tiktokAdgroupId = tiktokAdgroupId; self.tiktokAdId = tiktokAdId
         self.installReferrerRaw = installReferrerRaw; self.installReferrerSource = installReferrerSource
         self.referrer = referrer; self.adNetwork = adNetwork; self.matchType = matchType
+        self.campaignId = campaignId; self.adsetId = adsetId; self.adId = adId
     }
 
     var hasAnyField: Bool {
@@ -241,6 +255,7 @@ public final class AttributionTracker: @unchecked Sendable {
             tiktokCampaignId: input.tiktokCampaignId, tiktokAdgroupId: input.tiktokAdgroupId, tiktokAdId: input.tiktokAdId,
             installReferrerRaw: input.installReferrerRaw, installReferrerSource: input.installReferrerSource,
             referrer: input.referrer, adNetwork: input.adNetwork, matchType: input.matchType,
+            campaignId: input.campaignId, adsetId: input.adsetId, adId: input.adId,
             capturedAt: ISO8601DateFormatter().string(from: Date())
         )
 
@@ -281,7 +296,10 @@ public final class AttributionTracker: @unchecked Sendable {
         if isStrongAttribution(
             fbclid: current.fbclid, gclid: current.gclid, ttclid: current.ttclid,
             tiktokCampaignId: current.tiktokCampaignId, adNetwork: current.adNetwork
-        ) { return }
+        ) {
+            await addCampaignIds(of: data, to: current)
+            return
+        }
 
         guard isStrongAttribution(
             fbclid: data.fbclid, gclid: data.gclid, ttclid: data.ttclid,
@@ -305,7 +323,14 @@ public final class AttributionTracker: @unchecked Sendable {
         // - `capturedAt` feeds `hasNewCampaignSignal` in install classification; moving
         //   it would rewrite new-install/reinstall.
         // - `installReferrerRaw` is the local evidence of what the store actually handed over.
-        let promoted = AttributionCapture(
+        //
+        // The ids of campaign, ad set and ad are one set per click: any id the server brings
+        // replaces them all, so two clicks never mix.
+        let serverIds = [
+            data.campaignId, data.adsetId, data.adId, data.tiktokCampaignId, data.tiktokAdgroupId, data.tiktokAdId,
+        ]
+        let hasServerIds = serverIds.contains { !($0 ?? "").isEmpty }
+        var promoted = AttributionCapture(
             utmSource: data.utmSource ?? current.utmSource,
             utmMedium: data.utmMedium ?? current.utmMedium,
             utmCampaign: data.utmCampaign ?? current.utmCampaign,
@@ -314,16 +339,20 @@ public final class AttributionTracker: @unchecked Sendable {
             fbclid: data.fbclid ?? current.fbclid,
             gclid: data.gclid ?? current.gclid,
             ttclid: data.ttclid ?? current.ttclid,
-            tiktokCampaignId: data.tiktokCampaignId ?? current.tiktokCampaignId,
-            tiktokAdgroupId: data.tiktokAdgroupId ?? current.tiktokAdgroupId,
-            tiktokAdId: data.tiktokAdId ?? current.tiktokAdId,
+            tiktokCampaignId: hasServerIds ? data.tiktokCampaignId : current.tiktokCampaignId,
+            tiktokAdgroupId: hasServerIds ? data.tiktokAdgroupId : current.tiktokAdgroupId,
+            tiktokAdId: hasServerIds ? data.tiktokAdId : current.tiktokAdId,
             installReferrerRaw: current.installReferrerRaw ?? data.installReferrerRaw,
             installReferrerSource: data.installReferrerSource ?? current.installReferrerSource,
             referrer: data.referrer ?? current.referrer,
             adNetwork: data.adNetwork ?? current.adNetwork,
             matchType: data.matchType ?? current.matchType,
+            campaignId: hasServerIds ? data.campaignId : current.campaignId,
+            adsetId: hasServerIds ? data.adsetId : current.adsetId,
+            adId: hasServerIds ? data.adId : current.adId,
             capturedAt: current.capturedAt
         )
+        if hasServerIds, data.utmCampaign == nil, current.utmCampaign != nil { promoted.isCampaignInherited = true }
 
         if let json = encode(promoted) {
             await storage.set(Self.storageKey, value: json)
@@ -331,6 +360,30 @@ public final class AttributionTracker: @unchecked Sendable {
 
         withLock { cache = promoted }
         notifyListeners(promoted)
+    }
+
+    /// The device already had the click: only the ids it lacks of that click's campaign come in. No
+    /// listener hears of it, because nothing already published changes.
+    private func addCampaignIds(of data: AttributionInput, to current: AttributionCapture) async {
+        let clicks = [(current.fbclid, data.fbclid), (current.ttclid, data.ttclid), (current.gclid, data.gclid)]
+        let isSameClick = clicks.contains { !($0.0 ?? "").isEmpty && $0.0 == $0.1 }
+        guard isSameClick, data.campaignId != nil || data.adsetId != nil || data.adId != nil else { return }
+        let claimed: Bool = withLock {
+            if captureInProgress { return false }
+            captureInProgress = true
+            return true
+        }
+        guard claimed else { return }
+        defer { withLock { captureInProgress = false } }
+
+        var next = current
+        next.campaignId = current.campaignId ?? data.campaignId
+        next.adsetId = current.adsetId ?? data.adsetId
+        next.adId = current.adId ?? data.adId
+        if let json = encode(next) {
+            await storage.set(Self.storageKey, value: json)
+        }
+        withLock { cache = next }
     }
 
     /// Synchronous read from in-memory cache. Call `loadFromStorage()` first.

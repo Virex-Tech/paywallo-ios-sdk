@@ -8,6 +8,7 @@ final class PaywallSession {
         var outcome: CloseOutcome
         let gated: Bool
         var appeared = false
+        var isTest = false
     }
 
     /// Offers opened by the SDK itself: they belong to who saw the paywall, not to who came next.
@@ -183,10 +184,14 @@ final class PaywallSession {
     private func present(
         _ request: PresentRequest, _ snapshot: PlacementSnapshot, _ match: PlacementMatch, primary: Bool
     ) async -> Shown {
-        let visible = VisibleFlag()
-        let events = events(match, snapshot.distinctId, visible: visible, primary: primary)
+        let visible = Flag()
+        let isTest = Flag()
+        isTest.value = request.isTest
+        let events = events(match, snapshot.distinctId, visible: visible, isTest: isTest, primary: primary)
         let outcome = await presenter.present(request, events: events)
-        return Shown(outcome: outcome, gated: isGated(snapshot, match), appeared: visible.value)
+        return Shown(
+            outcome: outcome, gated: isGated(snapshot, match), appeared: visible.value, isTest: isTest.value
+        )
     }
 
     private func waitUntilFree() async {
@@ -196,7 +201,7 @@ final class PaywallSession {
     }
 
     private func events(
-        _ match: PlacementMatch, _ distinctId: String, visible: VisibleFlag, primary: Bool
+        _ match: PlacementMatch, _ distinctId: String, visible: Flag, isTest: Flag, primary: Bool
     ) -> PresentEvents {
         // The one of the original `register`, for the offers too.
         let generation = snapshot.generation
@@ -235,12 +240,15 @@ final class PaywallSession {
             return survey.isDrawn(for: distinctId) && runtime.store.claimSurvey(key, generation: generation)
         }
         events.surveyOwnerChanged = { [weak self] in self?.userChanged(since: distinctId) ?? true }
+        events.onTestMode = { isTest.value = true }
         events.onPurchased = { [weak self, runtime] in
             if let self {
                 self.paid = true
                 // Who just paid does not get the offer of who gave up.
                 if self.purchaseSwap { self.dropLoadingReplacement() }
             }
+            // A simulated purchase has nothing to refresh on the server.
+            if isTest.value { return }
             // The status changes now, not when the paywall closes.
             Task { await runtime.dependencies.purchaseCompleted() }
         }
@@ -265,7 +273,7 @@ final class PaywallSession {
         }
         let paid = shown.outcome == .purchased || shown.outcome == .restored
         // Refreshing the status goes to the network: what was paid for does not wait for it.
-        if paid {
+        if paid, !shown.isTest {
             let completed = runtime.dependencies.purchaseCompleted
             Task { await completed() }
         }
@@ -282,6 +290,6 @@ final class PaywallSession {
 }
 
 @MainActor
-private final class VisibleFlag {
+private final class Flag {
     var value = false
 }

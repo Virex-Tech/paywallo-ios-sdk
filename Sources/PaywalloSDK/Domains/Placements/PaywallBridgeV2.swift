@@ -4,7 +4,7 @@ import Foundation
 struct BridgeMessageV2: Equatable {
     enum Body: Equatable {
         case ready, close, restore, requestReview
-        case purchase(productId: String, closeOnSuccess: Bool)
+        case purchase(productId: String, closeOnSuccess: Bool, reminder: TrialReminder? = nil)
         case openURL(String, inApp: Bool)
         case customCallback(callbackId: String, name: String, variables: [String: JSONValue])
         case formResponse(formId: String, answers: [String: JSONValue])
@@ -47,7 +47,8 @@ struct BridgeMessageV2: Equatable {
         case "purchase":
             // Only the boolean `false` keeps the paywall open.
             let closes = payload["closeOnSuccess"] != .bool(false)
-            body = text("productId").map { .purchase(productId: $0, closeOnSuccess: closes) }
+            let reminder = TrialReminder(payload["trialReminder"])
+            body = text("productId").map { .purchase(productId: $0, closeOnSuccess: closes, reminder: reminder) }
         case "open-url":
             let inApp = payload["mode"] == .string("in-app")
             body = text("url").map { .openURL($0, inApp: inApp) }

@@ -505,6 +505,16 @@ final class InstallRetrySchedulerPayloadTests: XCTestCase {
         XCTAssertEqual(input?.tiktokAdId, "a1")
     }
 
+    func testCampaignIdsAreDigitsAndNeverAnAttributionByThemselves() {
+        let input = extractDeferredAttribution([
+            "adNetwork": "meta", "campaignId": "120210", "adsetId": "{{adset.id}}", "adId": 7,
+        ] as [String: Any])
+        XCTAssertEqual(input?.campaignId, "120210")
+        XCTAssertNil(input?.adsetId)
+        XCTAssertNil(input?.adId)
+        XCTAssertNil(extractDeferredAttribution(["campaignId": "120210"]))
+    }
+
     func testNonObjectReturnsNil() {
         XCTAssertNil(extractDeferredAttribution(nil))
         XCTAssertNil(extractDeferredAttribution("string"))

@@ -26,6 +26,8 @@ struct PresentRequest {
     var surveys: [Survey] = []
     /// Draft opened by the editor's QR code (PREVIA.md): no event, no store, nothing recorded.
     var isPreview = false
+    /// Decided for a tester: it opens in test mode.
+    var isTest = false
 }
 
 enum CloseOutcome: Equatable {
@@ -41,6 +43,8 @@ struct PresentEvents {
     var onPurchaseProblem: @MainActor (_ placement: String, _ productId: String) -> Void
     /// A purchase or restore is starting.
     var onStoreStart: @MainActor () -> Void = {}
+    /// From here until it leaves the screen, the paywall is in test mode: the store is simulated.
+    var onTestMode: @MainActor () -> Void = {}
     /// Paid with `closeOnSuccess: false`: the paywall is still open.
     var onPurchased: @MainActor () -> Void = {}
     /// The offer for the purchase that just failed: `true` once it took over the screen.

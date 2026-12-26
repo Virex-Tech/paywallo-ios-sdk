@@ -463,6 +463,65 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(StatusStub.hits, 1)
     }
 
+    // MARK: - Test mode
+
+    func testTheTestModeFollowsTheAnswersOfTheServer() async {
+        manager.testMode = TestMode(storage: MemoryStorage.make())
+        manager.setUserId("tester")
+        // The device's clock may be years off: what counts is the time left when the server answered.
+        StatusStub.subscription = #"null,"testMode":{"until":"2020-01-01T01:00:00.000Z"}},"#
+            + #""meta":{"timestamp":"2020-01-01T00:00:00.000Z""#
+        let status = await manager.getSubscriptionStatus(forceRefresh: true)
+        XCTAssertEqual(status.testModeUntil?.timeIntervalSinceNow ?? 0, 3600, accuracy: 30)
+        XCTAssertTrue(manager.testMode.isActive)
+        XCTAssertFalse(status.hasActiveSubscription)
+
+        StatusStub.failing = true
+        _ = await manager.getSubscriptionStatus(forceRefresh: true)
+        XCTAssertTrue(manager.testMode.isActive, "the last answer holds without a network")
+
+        StatusStub.failing = false
+        StatusStub.subscription = "null"
+        _ = await manager.getSubscriptionStatus(forceRefresh: true)
+        XCTAssertFalse(manager.testMode.isActive)
+    }
+
+    /// Who became a tester has a valid cache that does not say so.
+    func testTheStatusIsConfirmedOncePerLaunchDespiteTheCache() async {
+        let user = "confirm-\(UUID().uuidString)"
+        StatusStub.active = true
+        StatusStub.subscription = subscription(expiring: "2099-01-01T00:00:00Z")
+        _ = await launch(user).getSubscriptionStatus()
+        let next = launch(user)
+        let hits = StatusStub.hits
+        _ = await next.hasActiveSubscription()
+        XCTAssertEqual(StatusStub.hits, hits, "the cache is still good")
+
+        await next.confirmStatus()
+        await next.confirmStatus()
+        XCTAssertEqual(StatusStub.hits, hits + 1)
+    }
+
+    func testAChangeOfUserEndsTheTestMode() async {
+        manager.testMode = TestMode(storage: MemoryStorage.make())
+        manager.setUserId("tester")
+        StatusStub.subscription = #"null,"testMode":{"until":"2099-01-01T00:00:00Z"}"#
+        _ = await manager.getSubscriptionStatus(forceRefresh: true)
+        XCTAssertTrue(manager.testMode.record("pro", isTrial: false, buyer: "tester"))
+        manager.setUserId(nil)
+        XCTAssertNil(manager.testMode.subscription)
+    }
+
+    func testAnOddTestModeDoesNotFailTheAnswer() async {
+        for value in ["null", "7", "{}", #"{"until":"soon"}"#] {
+            StatusStub.active = true
+            StatusStub.subscription = #"null,"testMode":\#(value)"#
+            let status = await manager.getSubscriptionStatus(forceRefresh: true)
+            XCTAssertTrue(status.hasActiveSubscription, value)
+            XCTAssertNil(status.testModeUntil, value)
+        }
+    }
+
     // MARK: - Across launches
 
     private func launch(_ user: String) -> SubscriptionManager {
@@ -502,6 +561,20 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         let known = await launch(user).statusIfKnown()
 
         XCTAssertNil(known)
+    }
+
+    func testTheSubscriptionStateOfAnEarlierLaunchIsKeptWithoutBeingAnAnswer() async {
+        let user = "state-\(UUID().uuidString)"
+        StatusStub.subscription = #"null,"subscriptionState":"expired""#
+        _ = await launch(user).getSubscriptionStatus()
+        StatusStub.failing = true
+
+        let next = launch(user)
+        let known = await next.statusIfKnown()
+        let saved = await next.savedStatus()
+
+        XCTAssertNil(known)
+        XCTAssertEqual(saved?.status.subscriptionState, "expired")
     }
 
     func testAChangeOfUserStillClearsTheCache() async throws {

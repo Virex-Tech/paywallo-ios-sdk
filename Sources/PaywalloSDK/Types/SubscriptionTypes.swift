@@ -95,19 +95,28 @@ public struct Subscription: Codable, Sendable {
 }
 
 /// Matches server V2 response shape (snake_case):
-/// `{ has_active_subscription, subscription: Subscription | null }`
+/// `{ has_active_subscription, subscription: Subscription | null, subscriptionState? }`
 public struct SubscriptionStatusResponse: Codable, Sendable {
     public let hasActiveSubscription: Bool
     public let subscription: Subscription?
+    /// Only for `device.subscriptionState`: it never decides access. `nil` from an older server.
+    public let subscriptionState: String?
+    /// End of the test mode, only for a tester. Not among the `CodingKeys`: the cache never
+    /// answers it.
+    var testModeUntil: Date?
 
     enum CodingKeys: String, CodingKey {
         case hasActiveSubscription = "has_active_subscription"
         case subscription
+        case subscriptionState
     }
 
-    public init(hasActiveSubscription: Bool, subscription: Subscription?) {
+    private enum TestModeKeys: String, CodingKey { case testMode, until }
+
+    public init(hasActiveSubscription: Bool, subscription: Subscription?, subscriptionState: String? = nil) {
         self.hasActiveSubscription = hasActiveSubscription
         self.subscription = subscription
+        self.subscriptionState = subscriptionState
     }
 
     /// A subscription status this version does not know must not fail the whole answer:
@@ -116,6 +125,11 @@ public struct SubscriptionStatusResponse: Codable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let active = try container.decode(Bool.self, forKey: .hasActiveSubscription)
         hasActiveSubscription = active
+        subscriptionState = try? container.decodeIfPresent(String.self, forKey: .subscriptionState)
+        let testMode = try? decoder.container(keyedBy: TestModeKeys.self)
+            .nestedContainer(keyedBy: TestModeKeys.self, forKey: .testMode)
+        let until = try? testMode?.decode(String.self, forKey: .until)
+        testModeUntil = until.flatMap { Comparison.isoTime(.string($0)) }.map { Date(timeIntervalSince1970: $0 / 1000) }
         do {
             subscription = try container.decodeIfPresent(Subscription.self, forKey: .subscription)
         } catch {

@@ -9,6 +9,8 @@ struct PaywallProducts {
     let storeIds: [String: String]
     /// Some product was found in the store (or none has a store id here).
     let resolved: Bool
+    /// Store ids with a free trial, whoever is eligible.
+    let trialIds: Set<String>
 }
 
 struct StoreProductInfo {
@@ -77,7 +79,8 @@ enum PaywallProductsBuilder {
             products: built,
             hasIntroductoryOffer: introOffer == "always" || (introOffer != "never" && eligible),
             storeIds: ids,
-            resolved: ids.isEmpty || found
+            resolved: ids.isEmpty || found,
+            trialIds: Set(store.filter { $0.trialPeriod != nil }.map { $0.product.productId })
         )
     }
 }

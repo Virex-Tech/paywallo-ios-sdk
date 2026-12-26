@@ -1,0 +1,89 @@
+{
+  "description": "device.* de tempo (F10, parte D). null = campo ausente.",
+  "cases": [
+    {
+      "now": "2026-12-26T02:30:45.000Z",
+      "nowMs": 1798252245000,
+      "timezoneOffsetMinutes": -180,
+      "installedAtMs": 1798252186000,
+      "lastViewAtMs": null,
+      "expected": {
+        "localHour": 23,
+        "localWeekday": 5,
+        "localDate": "2026-12-25",
+        "minutesSinceInstall": 0,
+        "minutesSinceLastPaywallView": null
+      }
+    },
+    {
+      "now": "2026-12-26T15:00:00.000Z",
+      "nowMs": 1798297200000,
+      "timezoneOffsetMinutes": 0,
+      "installedAtMs": 1797778799000,
+      "lastViewAtMs": 1798293660500,
+      "expected": {
+        "localHour": 15,
+        "localWeekday": 6,
+        "localDate": "2026-12-26",
+        "minutesSinceInstall": 8640,
+        "minutesSinceLastPaywallView": 58
+      }
+    },
+    {
+      "now": "2026-12-27T23:30:00.000Z",
+      "nowMs": 1798414200000,
+      "timezoneOffsetMinutes": 60,
+      "installedAtMs": 1798414200000,
+      "lastViewAtMs": 1798416000000,
+      "expected": {
+        "localHour": 0,
+        "localWeekday": 1,
+        "localDate": "2026-12-28",
+        "minutesSinceInstall": 0,
+        "minutesSinceLastPaywallView": 0
+      }
+    },
+    {
+      "now": "2026-12-31T20:15:00.000Z",
+      "nowMs": 1798748100000,
+      "timezoneOffsetMinutes": 330,
+      "installedAtMs": 1767225600000,
+      "lastViewAtMs": 1798748040001,
+      "expected": {
+        "localHour": 1,
+        "localWeekday": 5,
+        "localDate": "2027-01-01",
+        "minutesSinceInstall": 525375,
+        "minutesSinceLastPaywallView": 0
+      }
+    },
+    {
+      "now": "2028-02-29T03:00:00.000Z",
+      "nowMs": 1835406000000,
+      "timezoneOffsetMinutes": -180,
+      "installedAtMs": 1835319600000,
+      "lastViewAtMs": 1835402400000,
+      "expected": {
+        "localHour": 0,
+        "localWeekday": 2,
+        "localDate": "2028-02-29",
+        "minutesSinceInstall": 1440,
+        "minutesSinceLastPaywallView": 60
+      }
+    },
+    {
+      "now": "2028-02-29T02:59:59.999Z",
+      "nowMs": 1835405999999,
+      "timezoneOffsetMinutes": -180,
+      "installedAtMs": 1835319600000,
+      "lastViewAtMs": 1835402400000,
+      "expected": {
+        "localHour": 23,
+        "localWeekday": 1,
+        "localDate": "2028-02-28",
+        "minutesSinceInstall": 1439,
+        "minutesSinceLastPaywallView": 59
+      }
+    }
+  ]
+}

@@ -36,7 +36,8 @@ final class PlacementPresenter: PlacementPresenting {
         var events = events
         let onVisible = events.onVisible
         events.onVisible = {
-            if request.isPreview { return onVisible() }
+            // Its crash recovery sends a `closed` that would not carry the mark of the test mode.
+            if request.isPreview || request.isTest { return onVisible() }
             heartbeat.startHeartbeat(
                 paywallId: request.paywallId,
                 placement: request.tracking.placement,
@@ -44,6 +45,11 @@ final class PlacementPresenter: PlacementPresenting {
                 campaignId: request.tracking.campaignId
             )
             onVisible()
+        }
+        let onTestMode = events.onTestMode
+        events.onTestMode = {
+            heartbeat.stopHeartbeat()
+            onTestMode()
         }
         // The `closed` event goes out here: an app killed during the survey must not send another.
         let onFinish = events.onFinish
@@ -96,6 +102,36 @@ final class PlacementPresenter: PlacementPresenting {
         alert.addAction(UIAlertAction(title: "OK", style: .default))
         top.present(alert, animated: true)
         return true
+    }
+
+    /// The sheet of a test purchase made without a paywall of ours.
+    static func askTestPurchase(_ labels: TestModeLabels, hasTrial: Bool) async -> TestPurchaseChoice {
+        guard let top = topViewController() else { return .cancel }
+        let choice = DeadlineBox<TestPurchaseChoice>()
+        let alert = testPurchaseAlert(labels, hasTrial: hasTrial) { choice.value = $0 }
+        top.present(alert, animated: true)
+        // UIKit may drop it, and the app may take it down: then no button ever answers.
+        repeat {
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        } while choice.value == nil && alert.viewIfLoaded?.window != nil
+        // The answer of a button comes when the sheet has just left.
+        if choice.value == nil { try? await Task.sleep(nanoseconds: 500_000_000) }
+        return choice.value ?? .cancel
+    }
+
+    static func testPurchaseAlert(
+        _ labels: TestModeLabels, hasTrial: Bool, onChoice: @escaping (TestPurchaseChoice) -> Void
+    ) -> UIAlertController {
+        let alert = UIAlertController(title: labels.banner, message: labels.message, preferredStyle: .alert)
+        func add(_ title: String, _ choice: TestPurchaseChoice, _ style: UIAlertAction.Style = .default) {
+            alert.addAction(UIAlertAction(title: title, style: style) { _ in onChoice(choice) })
+        }
+        add(labels.purchase, .purchase)
+        if hasTrial { add(labels.trial, .trial) }
+        add(labels.fail, .fail)
+        add(labels.clear, .clear, .destructive)
+        add(labels.cancel, .cancel, .cancel)
+        return alert
     }
 
     private func url(for paywallId: String) -> URL? {
@@ -180,6 +216,9 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
     private var isShown = false
     private var isLeaving = false
     private var surveyView: PaywallSurveyView?
+    private var testBanner: UILabel?
+    /// The test sheet is open, waiting for a choice.
+    private var testAnswer: ((TestPurchaseChoice) -> Void)?
     private var appearWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(url: URL, settings: JSONValue) {
@@ -276,6 +315,17 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
         sheet.transform = transform
         paywall.webView.frame = sheet.bounds
         spinner.center = CGPoint(x: sheet.bounds.midX, y: sheet.bounds.midY)
+        if let testBanner {
+            let text = testBanner.intrinsicContentSize
+            let size = CGSize(width: min(text.width + 20, sheet.bounds.width), height: text.height + 8)
+            testBanner.frame = CGRect(
+                x: (sheet.bounds.width - size.width) / 2,
+                y: max(0, view.safeAreaInsets.top - y) + 4,
+                width: size.width,
+                height: size.height
+            )
+            testBanner.layer.cornerRadius = size.height / 2
+        }
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -374,8 +424,42 @@ final class PlacementViewController: UIViewController, PaywallSurface, PaywalloW
         UIAccessibility.post(notification: .screenChanged, argument: overlay)
     }
 
+    func showTestBanner(_ text: String) {
+        loadViewIfNeeded()
+        let label = UILabel()
+        label.text = text
+        label.font = .preferredFont(forTextStyle: .caption1)
+        label.adjustsFontForContentSizeCategory = true
+        label.textAlignment = .center
+        label.textColor = .white
+        label.backgroundColor = UIColor.black.withAlphaComponent(0.75)
+        label.clipsToBounds = true
+        sheet.addSubview(label)
+        testBanner = label
+        view.setNeedsLayout()
+    }
+
+    func askTestPurchase(_ labels: TestModeLabels, hasTrial: Bool) async -> TestPurchaseChoice {
+        // UIKit drops an alert presented over another, and nobody would answer it.
+        for _ in 0..<20 where presentedViewController?.isBeingDismissed == true {
+            try? await Task.sleep(nanoseconds: 50_000_000)
+        }
+        guard !isLeaving, testAnswer == nil, presentedViewController == nil else { return .cancel }
+        return await withCheckedContinuation { continuation in
+            testAnswer = { [weak self] choice in
+                self?.testAnswer = nil
+                continuation.resume(returning: choice)
+            }
+            let alert = PlacementPresenter.testPurchaseAlert(labels, hasTrial: hasTrial) { [weak self] choice in
+                self?.testAnswer?(choice)
+            }
+            present(alert, animated: true)
+        }
+    }
+
     func dismiss() async {
         isLeaving = true
+        testAnswer?(.cancel)
         surveyView?.removeFromSuperview()
         surveyView = nil
         // UIKit ignores a dismiss issued before the presentation finished.

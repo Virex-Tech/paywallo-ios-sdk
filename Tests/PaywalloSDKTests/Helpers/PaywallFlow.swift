@@ -52,6 +52,36 @@ final class FlowServer: URLProtocol {
     }
 }
 
+/// The Keychain does not answer an unsigned test process.
+final class MemoryStorage: NativeStorage, @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String: String] = [:]
+
+    private func access(_ key: String, _ change: (inout String?) -> Void = { _ in }) -> String? {
+        lock.lock()
+        defer { lock.unlock() }
+        change(&values[key])
+        return values[key]
+    }
+
+    override func secureGet(_ key: String) async -> String? { access(key) }
+
+    override func secureSet(_ key: String, value: String) async -> Bool {
+        _ = access(key) { $0 = value }
+        return true
+    }
+
+    override func secureRemove(_ key: String) async -> Bool {
+        _ = access(key) { $0 = nil }
+        return true
+    }
+
+    static func make() -> MemoryStorage {
+        let suite = "memory.\(UUID().uuidString)"
+        return MemoryStorage(service: suite, defaults: UserDefaults(suiteName: suite)!)
+    }
+}
+
 /// The store sheet, answered by the test.
 @MainActor
 final class FlowStore {
@@ -95,6 +125,11 @@ final class FlowShow: PaywallSurface {
     private(set) var messages: [JSONValue] = []
     private(set) var notices: [String] = []
     private(set) var isGone = false
+    private(set) var banners: [String] = []
+    /// One per time the test sheet was shown: whether it offered the free trial.
+    private(set) var asked: [Bool] = []
+    /// What the tester taps, in order; then cancels.
+    var choices: [TestPurchaseChoice] = []
     fileprivate(set) var session: PaywallPresentationSession!
 
     init(_ request: PresentRequest) {
@@ -112,7 +147,13 @@ final class FlowShow: PaywallSurface {
     func reload() {}
     func notify(_ message: String) { notices.append(message) }
     func showSurvey(_ survey: Survey, labels: SurveyLabels) {}
+    func showTestBanner(_ text: String) { banners.append(text) }
     func dismiss() async { isGone = true }
+
+    func askTestPurchase(_ labels: TestModeLabels, hasTrial: Bool) async -> TestPurchaseChoice {
+        asked.append(hasTrial)
+        return choices.isEmpty ? .cancel : choices.removeFirst()
+    }
 
     /// `data` of every message of this type the page received.
     func received(_ type: String) -> [JSONValue] {
@@ -147,6 +188,13 @@ final class FlowPresenter: PlacementPresenting {
     /// `nil`: the store never answers.
     var storeProducts: [String]? = ["pro.month"]
     var isAvailable = true
+    var user = ""
+    var testMode = TestMode(storage: MemoryStorage.make())
+    var trialReminders = TrialReminders(storage: MemoryStorage.make())
+    var startedTrial: StartedTrial?
+    var trialPeriod: String?
+    /// What reached the store, the ledger of purchases or the server.
+    private(set) var realCalls: [String] = []
     private(set) var tracked: [(name: String, properties: [String: AnyCodable])] = []
     private(set) var shows: [FlowShow] = []
     private(set) var opened: [String] = []
@@ -185,11 +233,17 @@ final class FlowPresenter: PlacementPresenting {
 
     private func dependencies() -> PresentationDependencies {
         let store = store
+        let user = user
+        let startedTrial = startedTrial
+        let trialPeriod = trialPeriod
+        let called: (String) -> Void = { [weak self] name in
+            MainActor.assertOnMain { self?.realCalls.append(name) }
+        }
         let products = storeProducts?.map { id in
             StoreProductInfo(product: Product(
                 productId: id, title: "Pro", description: "", price: "10.00", priceValue: 10,
                 currency: "BRL", localizedPrice: "R$ 10", type: .subscription
-            ), isEligibleForIntro: false)
+            ), isEligibleForIntro: false, trialPeriod: trialPeriod)
         }
         let permission = permission
         var dependencies = PresentationDependencies(
@@ -200,7 +254,10 @@ final class FlowPresenter: PlacementPresenting {
             },
             purchase: { _, _, _, _ in await store.purchase() },
             restore: { _ in await store.restore() },
+            abandonPurchase: { called("abandon") },
+            purchaseReceived: { _, _ in called("received") },
             onPurchaseApproved: { observer in
+                called("watch")
                 MainActor.assertOnMain { store.approve = { observer($0, "") } }
                 return { MainActor.assertOnMain { store.approve = nil } }
             },
@@ -210,6 +267,10 @@ final class FlowPresenter: PlacementPresenting {
             requestPermission: { _ in permission },
             language: { ("pt-BR", "pt-BR") }
         )
+        dependencies.distinctId = { user }
+        dependencies.testMode = testMode
+        dependencies.trialReminders = trialReminders
+        dependencies.startedTrial = { _ in startedTrial }
         dependencies.openURL = { [weak self] url, _ in self?.opened.append(url) }
         dependencies.closeTimeoutMs = closeTimeoutMs
         dependencies.callbackTimeoutMs = callbackTimeoutMs

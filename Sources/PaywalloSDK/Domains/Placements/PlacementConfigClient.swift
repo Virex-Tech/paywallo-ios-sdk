@@ -66,8 +66,13 @@ final class PlacementConfigClient {
             skipRetry: true,
             timeout: Self.requestTimeout
         )
-        guard let response = try? await api.httpClient.getRaw(path: Self.path, options: options),
-              response.ok,
+        guard let response = try? await api.httpClient.getRaw(path: Self.path, options: options) else { return false }
+        // `HttpClient` lowercases the header names.
+        if response.ok || response.status == 304, let country = response.headers["x-paywallo-country"],
+           country.range(of: "^[A-Za-z]{2}$", options: .regularExpression) != nil {
+            storage.set(PaywalloConstants.ipCountryKey, value: country.uppercased())
+        }
+        guard response.ok,
               let config = PlacementConfigDocument.decode(response.data) else { return false }
         document = config
         etag = response.headers["etag"]

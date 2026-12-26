@@ -17,16 +17,18 @@ public enum NetworkState: String, Sendable {
 public final class NetworkMonitor {
     public static let shared = NetworkMonitor()
 
-    private let monitor: NWPathMonitor
+    /// A cancelled `NWPathMonitor` never starts again, so each `initialize()` has its own.
+    private var monitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "com.paywallo.sdk.network", qos: .utility)
+    private let storage: NativeStorage
     private let lock = NSLock()
     private var listeners: [UUID: NetworkListener] = [:]
     private var currentStatus: NWPath.Status = .requiresConnection
     private var initialized = false
     private var debug = false
 
-    public init() {
-        self.monitor = NWPathMonitor()
+    public init(storage: NativeStorage = .shared) {
+        self.storage = storage
     }
 
     public func initialize() {
@@ -36,14 +38,25 @@ public final class NetworkMonitor {
             return
         }
         initialized = true
+        let monitor = NWPathMonitor()
+        self.monitor = monitor
         lock.unlock()
 
-        monitor.pathUpdateHandler = { [weak self] path in
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
             guard let self = self else { return }
             let previousOnline = self.isOnline()
             self.lock.lock()
+            // An update already on its way when `dispose()` ran.
+            guard let monitor, self.monitor === monitor else {
+                self.lock.unlock()
+                return
+            }
             self.currentStatus = path.status
             self.lock.unlock()
+            self.storage.set(
+                PaywalloConstants.connectionTypeKey,
+                value: Self.connectionType(online: path.status == .satisfied, uses: { path.usesInterfaceType($0) })
+            )
             let nowOnline = self.isOnline()
 
             if previousOnline != nowOnline {
@@ -55,6 +68,12 @@ public final class NetworkMonitor {
         monitor.start(queue: monitorQueue)
         setupAppStateListeners()
         log("Initialized")
+    }
+
+    static func connectionType(online: Bool, uses: (NWInterface.InterfaceType) -> Bool) -> String {
+        guard online else { return "none" }
+        if uses(.wifi) { return "wifi" }
+        return uses(.cellular) ? "cellular" : "other"
     }
 
     private func setupAppStateListeners() {
@@ -110,9 +129,8 @@ public final class NetworkMonitor {
     /// foreground, where the state may have changed while the process was suspended.
     @discardableResult
     public func forceCheck() -> NetworkState {
-        guard isInitialized() else { return .unknown }
         lock.lock()
-        currentStatus = monitor.currentPath.status
+        if let monitor { currentStatus = monitor.currentPath.status }
         lock.unlock()
         return getState()
     }
@@ -138,12 +156,15 @@ public final class NetworkMonitor {
     }
 
     public func dispose() {
-        monitor.cancel()
         lock.lock()
+        monitor?.cancel()
+        monitor = nil
         listeners.removeAll()
         initialized = false
         currentStatus = .requiresConnection
         lock.unlock()
+        // Nothing measures it from here on.
+        storage.remove(PaywalloConstants.connectionTypeKey)
         NotificationCenter.default.removeObserver(self)
     }
 

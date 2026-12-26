@@ -37,6 +37,9 @@ public final class SubscriptionManager: @unchecked Sendable {
     private static let saleGraceSeconds: TimeInterval = 10 * 60
     private var lastSaleAt: Date?
     var now: () -> Date = Date.init
+    /// Both follow the user and the answers of the server from here.
+    var testMode = TestMode()
+    var trialReminders = TrialReminders()
 
     public init(cache: SubscriptionCache = SubscriptionCache()) {
         self.cache = cache
@@ -61,6 +64,9 @@ public final class SubscriptionManager: @unchecked Sendable {
 
     private var currentUserId: String? { locked { userId } }
 
+    /// The cache does not say who is a tester nor that a trial ended.
+    var needsFreshStatus: Bool { testMode.isActive || trialReminders.isPending }
+
     private var cacheKey: String { Self.key(currentUserId) }
 
     public func initialize(_ config: SubscriptionManagerConfig) {
@@ -82,6 +88,8 @@ public final class SubscriptionManager: @unchecked Sendable {
             }
             return changed
         }
+        testMode.setUser(userId)
+        trialReminders.setUser(userId)
         if changedUser { Task { await cache.invalidateAll() } }
     }
 
@@ -90,6 +98,13 @@ public final class SubscriptionManager: @unchecked Sendable {
         if locked({ answeredKeys.contains(key) }) { return true }
         return cached.data.hasActiveSubscription
             && !cached.data.isLapsed(confirmedAt: cached.cachedAt, now: now())
+    }
+
+    /// Asks the server, unless it already answered in this launch.
+    func confirmStatus() async {
+        let key = cacheKey
+        if locked({ answeredKeys.contains(key) }) { return }
+        _ = await getSubscriptionStatus(forceRefresh: true)
     }
 
     public func hasActiveSubscription(forceRefresh: Bool = false) async -> Bool {
@@ -148,6 +163,12 @@ public final class SubscriptionManager: @unchecked Sendable {
         let confirmedAt = now()
         await remember(status, userId: userId)
         return ConfirmedSubscription(status: status, confirmedAt: confirmedAt)
+    }
+
+    /// Last answer on disk, however old. Not for deciding access: see `statusIfKnown`.
+    func savedStatus() async -> ConfirmedSubscription? {
+        guard let cached = await cache.get(cacheKey) else { return nil }
+        return ConfirmedSubscription(status: cached.data, confirmedAt: cached.cachedAt)
     }
 
     /// `userId`: who the answer is about. One that arrives after the user changed is dropped.
@@ -252,7 +273,15 @@ public final class SubscriptionManager: @unchecked Sendable {
         guard config != nil else {
             return emptyStatus()
         }
+        let status = try await requestSubscriptionStatus(userId)
+        if currentUserId == userId {
+            testMode.answer(until: status.testModeUntil, userId: userId)
+            trialReminders.note(state: status.subscriptionState)
+        }
+        return status
+    }
 
+    private func requestSubscriptionStatus(_ userId: String?) async throws -> SubscriptionStatusResponse {
         // Prefer ApiClient so the global SDK headers (x-sdk-version, x-sdk-platform,
         // x-sdk-environment) are always included in the request.
         if let client = apiClient {

@@ -161,6 +161,55 @@ final class SaleRulesTests: XCTestCase {
         if pending { ledger.markPending("p") }
     }
 
+    // MARK: - Test mode
+
+    func testADirectPurchaseOfATesterReachesNothingReal() async {
+        let mode = TestMode(storage: MemoryStorage.make())
+        mode.setUser("current")
+        mode.answer(until: Date().addingTimeInterval(3600), userId: "current")
+        let sheets = Counter()
+        let reads = Counter()
+        service.testMode = { mode }
+        service.productLookup = { _ in [FakeTransaction()] }
+        service.storeSheet = { _, _ in
+            sheets.add()
+            return nil
+        }
+        service.storeEntitlements = {
+            reads.add()
+            return []
+        }
+
+        let choices: [(choice: TestPurchaseChoice, error: String?)] = [
+            (.cancel, PurchaseErrorCode.userCancelled), (.fail, PurchaseErrorCode.purchaseFailed), (.trial, nil),
+        ]
+        for expected in choices {
+            service.askTestPurchase = { _ in expected.choice }
+            let result = await service.purchase(productId: "p", distinctId: "buyer")
+            XCTAssertEqual(result.success, expected.error == nil)
+            XCTAssertEqual(result.error?.code, expected.error)
+            XCTAssertEqual(result.purchase?.productId, expected.error == nil ? "p" : nil)
+        }
+        XCTAssertEqual(mode.purchases, [.init(productId: "p", isTrial: true)])
+        let restored = await service.restore(distinctId: "buyer")
+        XCTAssertEqual(restored.map(\.productId), ["p"])
+        XCTAssertEqual(sheets.value, 0)
+        XCTAssertEqual(reads.value, 0)
+        XCTAssertNil(ledger.owed("p"))
+        XCTAssertEqual(spy.sent, [])
+
+        mode.clearPurchases()
+        let nothing = await service.restore(distinctId: "buyer")
+        XCTAssertTrue(nothing.isEmpty)
+        XCTAssertEqual(reads.value, 0, "with nothing simulated it is empty, never the store")
+
+        mode.setUser("someone else")
+        _ = await service.restore(distinctId: "buyer")
+        XCTAssertEqual(reads.value, 1, "outside the mode it goes to the store")
+        _ = await service.purchase(productId: "p", distinctId: "buyer")
+        XCTAssertEqual(sheets.value, 1, "outside the mode it goes to the store")
+    }
+
     // MARK: - A renewal does not take the purchase
 
     private let expected = ["orig:canceled:current", "orig:completed:buyer", "renew:renewed:current"]

@@ -104,6 +104,16 @@ public enum PaywalloConstants {
     public static let paywallHeartbeatKey = "@paywallo:paywall_heartbeat"
     public static let legacyPaywallHeartbeatKey = "@panel:paywall_heartbeat"
 
+    // MARK: - Device Attribute Keys
+    public static let ipCountryKey = "@paywallo:ip_country"
+    public static let storefrontCountryKey = "@paywallo:storefront_country"
+    public static let connectionTypeKey = "@paywallo:connection_type"
+
+    // MARK: - Test Mode & Trial Reminder Keys
+    /// Keychain.
+    public static let testModeKey = "com.paywallo.sdk.test_mode"
+    public static let trialReminderKey = "@paywallo:trial_reminder"
+
     // MARK: - Subscription Cache Keys
     public static let subscriptionCachePrefix = "subscription_cache:"
     public static let subscriptionCacheIndexKey = "subscription_cache:__index__"

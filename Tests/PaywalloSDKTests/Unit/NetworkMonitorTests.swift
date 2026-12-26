@@ -1,3 +1,4 @@
+import Network
 import XCTest
 @testable import PaywalloSDK
 
@@ -17,6 +18,43 @@ final class NetworkMonitorTests: XCTestCase {
         monitor.dispose()
         monitor = nil
         super.tearDown()
+    }
+
+    // MARK: - Connection type
+
+    func testConnectionType() {
+        func kind(_ online: Bool, _ interfaces: [NWInterface.InterfaceType]) -> String {
+            NetworkMonitor.connectionType(online: online, uses: { interfaces.contains($0) })
+        }
+        XCTAssertEqual(kind(true, [.wifi]), "wifi")
+        XCTAssertEqual(kind(true, [.other, .wifi]), "wifi", "VPN over Wi-Fi")
+        XCTAssertEqual(kind(true, [.cellular]), "cellular")
+        XCTAssertEqual(kind(true, [.wiredEthernet]), "other")
+        XCTAssertEqual(kind(false, [.wifi]), "none")
+    }
+
+    func testTheMeasuredConnectionGoesToDiskAndLeavesWithTheMonitor() async throws {
+        let suite = "network.\(UUID().uuidString)"
+        let storage = NativeStorage(service: suite, defaults: UserDefaults(suiteName: suite)!)
+        let measured = NetworkMonitor(storage: storage)
+        measured.initialize()
+        for _ in 0..<400 where storage.get(PaywalloConstants.connectionTypeKey) == nil {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        let type = try XCTUnwrap(storage.get(PaywalloConstants.connectionTypeKey))
+        XCTAssertTrue(["wifi", "cellular", "other", "none"].contains(type), type)
+
+        measured.dispose()
+        XCTAssertNil(storage.get(PaywalloConstants.connectionTypeKey))
+
+        // `fullReset()` followed by a new `initialize()`.
+        measured.initialize()
+        for _ in 0..<400 where storage.get(PaywalloConstants.connectionTypeKey) == nil {
+            try await Task.sleep(nanoseconds: 5_000_000)
+        }
+        XCTAssertNotNil(storage.get(PaywalloConstants.connectionTypeKey))
+        measured.dispose()
+        UserDefaults.standard.removePersistentDomain(forName: suite)
     }
 
     // MARK: - Pre-initialization state

@@ -231,6 +231,75 @@ final class AttributionPromotionTests: XCTestCase {
         XCTAssertEqual(count, 0)
     }
 
+    // MARK: - Campaign ids
+
+    func testCampaignIdsComeWithThePromotion() async {
+        await tracker.capture(AttributionInput(utmSource: "google-play"))
+        await tracker.promoteFromServerMatch(AttributionInput(
+            fbclid: "fb_real", campaignId: "10", adsetId: "20", adId: "30"
+        ))
+        let fresh = AttributionTracker(storage: storage, nativeStorage: native)
+        await fresh.loadFromStorage()
+        XCTAssertEqual(fresh.get()?.campaignId, "10")
+        XCTAssertEqual(fresh.get()?.adsetId, "20")
+        XCTAssertEqual(fresh.get()?.adId, "30")
+    }
+
+    func testTheSameClickOnlyGainsTheIds() async {
+        await tracker.capture(AttributionInput(fbclid: "fb_1"))
+        var count = 0
+        tracker.onCapture { _ in count += 1 }
+
+        await tracker.promoteFromServerMatch(AttributionInput(fbclid: "fb_1", adNetwork: "meta", campaignId: "10"))
+
+        XCTAssertEqual(tracker.get()?.campaignId, "10")
+        XCTAssertNil(tracker.get()?.adNetwork)
+        XCTAssertEqual(count, 0, "what was published to Superwall does not change")
+    }
+
+    func testTheSameClickOnlyFillsWhatIsMissing() async {
+        await tracker.capture(AttributionInput(fbclid: "fb_1", campaignId: "1"))
+        await tracker.promoteFromServerMatch(AttributionInput(fbclid: "fb_1", campaignId: "10", adsetId: "20"))
+        XCTAssertEqual(tracker.get()?.campaignId, "1")
+        XCTAssertEqual(tracker.get()?.adsetId, "20")
+    }
+
+    func testAnAcceptedClickReplacesTheWholeSetOfIds() async {
+        await tracker.capture(AttributionInput(utmSource: "google-play", tiktokAdId: "a1", campaignId: "1", adId: "3"))
+        await tracker.promoteFromServerMatch(AttributionInput(fbclid: "fb_1", campaignId: "10"))
+        XCTAssertEqual(tracker.get()?.campaignId, "10")
+        XCTAssertNil(tracker.get()?.adId)
+        XCTAssertNil(tracker.get()?.tiktokAdId)
+        XCTAssertEqual(tracker.get()?.utmSource, "google-play")
+    }
+
+    func testAnInheritedUtmDoesNotNameTheCampaignOfAnotherClick() async {
+        func name(_ tracker: AttributionTracker) -> String? {
+            PlacementAttributes.user(
+                distinctId: "u", properties: [:], email: nil, attribution: tracker.get(), deepLink: nil
+            )["acquisition_campaign_name"]?.stringValue
+        }
+        await tracker.capture(AttributionInput(utmSource: "newsletter", utmCampaign: "winter"))
+        XCTAssertEqual(name(tracker), "winter")
+        await tracker.promoteFromServerMatch(AttributionInput(fbclid: "fb_1", campaignId: "10"))
+        XCTAssertNil(name(tracker))
+        XCTAssertEqual(tracker.get()?.utmCampaign, "winter", "events and Superwall keep it")
+        let fresh = AttributionTracker(storage: storage, nativeStorage: native)
+        await fresh.loadFromStorage()
+        XCTAssertNil(name(fresh), "nor on the next launch")
+
+        await tracker.clear()
+        await tracker.capture(AttributionInput(utmCampaign: "winter"))
+        await tracker.promoteFromServerMatch(AttributionInput(utmCampaign: "summer", fbclid: "fb_1", campaignId: "10"))
+        XCTAssertEqual(name(tracker), "summer")
+    }
+
+    func testAnotherClickDoesNotGiveItsIds() async {
+        await tracker.capture(AttributionInput(fbclid: "fb_1", gclid: ""))
+        await tracker.promoteFromServerMatch(AttributionInput(fbclid: "fb_2", gclid: "", campaignId: "10"))
+        XCTAssertNil(tracker.get()?.campaignId)
+    }
+
     // MARK: - Hydration
 
     func testLoadFromStorageIsIdempotent() async {

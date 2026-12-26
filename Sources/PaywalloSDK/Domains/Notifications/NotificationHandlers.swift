@@ -171,6 +171,11 @@ public final class PaywalloNotificationDelegate: NSObject, UNUserNotificationCen
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
+        // Shown, but not a push: no callback nor event.
+        if notification.request.identifier.hasPrefix(TrialReminders.prefix) {
+            completionHandler([.banner, .sound])
+            return
+        }
         let payload = NotificationPayload(userInfo: notification.request.content.userInfo)
         handlers()?.handleReceived(payload)
 
@@ -194,6 +199,10 @@ public final class PaywalloNotificationDelegate: NSObject, UNUserNotificationCen
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
+        if response.notification.request.identifier.hasPrefix(TrialReminders.prefix) {
+            completionHandler()
+            return
+        }
         let payload = NotificationPayload(userInfo: response.notification.request.content.userInfo)
 
         if response.actionIdentifier == UNNotificationDismissActionIdentifier {

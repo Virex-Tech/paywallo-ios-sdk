@@ -33,6 +33,17 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   10 s), respostas de formulário (`$paywall_form_response`) e link dentro do app.
 - Paywalls v2: pesquisas ao fechar ou depois de comprar (`$survey_response`), antes da oferta
   de saída. `reset()` tira da tela a pesquisa aberta.
+- Paywalls v2, filtros novos de audiência: `ipCountry`, `storefrontCountry`, `localHour`,
+  `localWeekday`, `localDate`, `minutesSinceInstall`, `minutesSinceLastPaywallView`, `deviceType`,
+  `connectionType`, `isLowPowerMode`, `appBuild` e `subscriptionState` em `device`; origem, mídia,
+  termo, conteúdo, canal e tipo do código de clique em `user.acquisition_*`. Os ids de campanha,
+  conjunto e anúncio vêm de qualquer rede, e não só do TikTok.
+- Paywalls v2, modo de teste: para o testador marcado no painel, a compra e a restauração são
+  simuladas numa folha do SDK, sem loja, cobrança nem evento de venda, também na compra direta pelo
+  `IAPService`. O acesso simulado aparece em `hasActiveSubscription` e `getSubscription`, só no
+  aparelho, e some ao reabrir o app do zero ou no prazo do painel.
+- Paywalls v2, aviso de fim do teste grátis: uma notificação local por assinatura, configurada no
+  editor. A permissão só é pedida com o paywall já fechado e se o app ainda não perguntou.
 - Prévia do editor por QR: o app repassa a URL a `handleDeepLink`. Ela não gera evento, não
   chama a loja para comprar e não dispara `deepLink_open`.
 - `PurchaseResult.restored`: `purchase()` devolve `success: true` e `restored: true` quando o
@@ -42,6 +53,7 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 ### Corrigido
 
+- A medição da rede volta depois de `fullReset()` seguido de um novo `initialize()`.
 - Transação só é finalizada com o evento gravado em disco; o evento de transação não é
   descartado por erro 4xx/5xx nem expulso da fila.
 - Compra pendente não é esquecida por um novo toque cancelado; a venda vai para o usuário

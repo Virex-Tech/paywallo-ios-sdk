@@ -79,6 +79,7 @@ final class PlacementVectorsTests: XCTestCase {
         "decision": ["names": 31, "configs": 28, "cases": 70, "subscriptions": 10, "preload": 10],
         "frequency": ["limits": 31, "occurrences": 13, "resets": 1],
         "bridge": ["webToNative": 29, "nativeToWeb": 20, "exchanges": 17, "pageViewTiming": 4],
+        "device-time": ["cases": 6],
         "surveys": ["parse": 22, "draw": 7, "moments": 23, "customText": 14, "events": 6],
     ]
 
@@ -155,6 +156,21 @@ final class PlacementVectorsTests: XCTestCase {
                 try XCTUnwrap(item["expected"]?.boolValue, name),
                 name
             )
+        }
+    }
+
+    func testDeviceTimeVectors() throws {
+        for item in try XCTUnwrap(load("device-time")["cases"]?.arrayValue) {
+            let name = item["now"]?.stringValue ?? "?"
+            let offset = try XCTUnwrap(item["timezoneOffsetMinutes"]?.numberValue, name)
+            let now = try XCTUnwrap(item["nowMs"]?.numberValue, name)
+            let installedAt = try XCTUnwrap(item["installedAtMs"]?.numberValue, name)
+            let timeZone = try XCTUnwrap(TimeZone(secondsFromGMT: Int(offset) * 60), name)
+            let got = PlacementAttributes.time(
+                now: now, installedAt: installedAt, lastViewAt: item["lastViewAtMs"]?.numberValue, timeZone: timeZone
+            )
+            let expected = try XCTUnwrap(item["expected"]?.objectValue, name)
+            XCTAssertEqual(got.compactMapValues { $0 }, expected.filter { $0.value != .null }, name)
         }
     }
 

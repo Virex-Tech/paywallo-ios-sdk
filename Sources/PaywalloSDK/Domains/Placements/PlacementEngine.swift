@@ -9,17 +9,24 @@ struct PlacementDependencies {
     var userProperties: () -> [String: AnyCodable] = { [:] }
     var email: () -> String? = { nil }
     var attribution: () -> AttributionCapture? = { nil }
-    var deepLinkCampaign: () -> DeferredDeepLink.Campaign? = { nil }
+    var deepLink: () -> DeferredDeepLink? = { nil }
     var updateProperties: ([String: AnyCodable]) async -> Void = { _ in }
     var track: (String, [String: AnyCodable], EventPriority) -> Void
     /// Product ids of the verified, active StoreKit transactions.
     var localProductIds: () async -> [String] = { [] }
     /// Cache-or-server status; `nil` when unknown (an error is never "inactive").
     var remoteSubscription: () async -> ConfirmedSubscription? = { nil }
+    /// Asks the server once per launch, whatever the cache says.
+    var confirmSubscription: () async -> Void = {}
+    /// Last status on disk, for `device.subscriptionState` when the server is mute.
+    var savedSubscription: () async -> ConfirmedSubscription? = { nil }
+    /// Alpha-2; `nil` when the store does not say.
+    var storefrontCountry: () async -> String? = { nil }
     var purchaseCompleted: () async -> Void = {}
     var firstSeen: () async -> Date? = { nil }
     /// `false` when the SDK left any mark of earlier use on this device.
     var isNewInstall: () -> Bool = { false }
+    var testMode = TestMode()
     var now: () -> Double = { Date().timeIntervalSince1970 * 1000 }
 }
 
@@ -93,7 +100,16 @@ final class PlacementEngine {
         )
         self.runtime = runtime
         self.presenter = presenter
+        readStorefront(dependencies)
         Task { await self.boot(runtime) }
+    }
+
+    /// Nobody waits for the store: the answer goes to disk and holds from the next decision on.
+    private func readStorefront(_ dependencies: PlacementDependencies) {
+        Task {
+            guard let country = await dependencies.storefrontCountry() else { return }
+            dependencies.storage.set(PaywalloConstants.storefrontCountryKey, value: country)
+        }
     }
 
     private func boot(_ runtime: PlacementRuntime) async {
@@ -103,6 +119,7 @@ final class PlacementEngine {
         runtime.config.load()
         let refresh = Task { _ = await runtime.config.refresh() }
         initialRefresh = refresh
+        confirmSubscription(runtime, after: refresh)
 
         // Automatic placements go to the queue before any app `register` waiting on us.
         if runtime.store.isFirstLaunch { enqueueAutomatic("app_install") }
@@ -118,6 +135,16 @@ final class PlacementEngine {
             Task { await self.syncAssignments(runtime.dependencies.distinctId(), Array(unsynced)) }
         }
         await preload(nil)
+    }
+
+    /// The cached status does not know who became a tester. Only for who has campaigns, and no
+    /// decision waits for it.
+    private func confirmSubscription(_ runtime: PlacementRuntime, after refresh: Task<Void, Never>) {
+        func hasCampaigns() -> Bool { runtime.config.document?.campaigns.isEmpty == false }
+        Task {
+            if !hasCampaigns() { await refresh.value }
+            if hasCampaigns() { await runtime.dependencies.confirmSubscription() }
+        }
     }
 
     private var pendingAutomatic: [(placement: String, params: [String: JSONValue])] = []
@@ -182,6 +209,7 @@ final class PlacementEngine {
     /// The app came back to the foreground.
     func foreground() {
         guard let runtime, isStarted else { return }
+        readStorefront(runtime.dependencies)
         Task {
             if await runtime.config.refreshIfStale() { await self.preload(nil) }
         }
@@ -415,15 +443,26 @@ final class PlacementEngine {
         guard let dependencies = runtime?.dependencies else { return SubscriptionSnapshot() }
         let local = DeadlineBox<[String]>()
         let remote = DeadlineBox<ConfirmedSubscription>()
+        let saved = DeadlineBox<ConfirmedSubscription>()
         await withDeadline(timeoutMs: Self.subscriptionTimeoutMs) {
             let store = Task { local.value = await dependencies.localProductIds() }
+            let disk = Task { saved.value = await dependencies.savedSubscription() }
             remote.value = await dependencies.remoteSubscription()
+            await disk.value
             await store.value
         }
-        return SubscriptionSnapshot.resolve(
-            localProductIds: local.value, remote: remote.value?.status, products: config.products ?? [:],
-            confirmedAt: remote.value?.confirmedAt
+        let answer = remote.value
+        let simulated = dependencies.testMode.purchases
+        let localIds = simulated.isEmpty ? local.value : (local.value ?? []) + simulated.map { $0.productId }
+        var snapshot = SubscriptionSnapshot.resolve(
+            localProductIds: localIds, remote: answer?.status, products: config.products ?? [:],
+            confirmedAt: answer?.confirmedAt
         )
+        snapshot.state = (answer ?? saved.value)?.state(isSubscriber: snapshot.status == .active, now: Date())
+        if let last = simulated.last, snapshot.state != "trial", snapshot.state != "active" {
+            snapshot.state = last.isTrial ? "trial" : "active"
+        }
+        return snapshot
     }
 
     /// Identity, attributes and occurrences frozen until the end of the call.
@@ -449,7 +488,8 @@ final class PlacementEngine {
             state: state,
             isFirstLaunch: runtime.store.isFirstLaunch,
             isSandbox: dependencies.api.getEnvironment() == .sandbox,
-            subscriptionStatus: subscription.status,
+            subscription: subscription,
+            storage: dependencies.storage,
             now: now
         ))
         let user = PlacementAttributes.user(
@@ -457,7 +497,7 @@ final class PlacementEngine {
             properties: dependencies.userProperties(),
             email: dependencies.email(),
             attribution: dependencies.attribution(),
-            campaign: dependencies.deepLinkCampaign()
+            deepLink: dependencies.deepLink()
         )
         let context = EvaluationContext(
             user: user,
@@ -472,7 +512,8 @@ final class PlacementEngine {
             config: config,
             distinctId: distinctId,
             subscription: subscription,
-            context: context
+            context: context,
+            isTest: dependencies.testMode.isActive
         )
     }
 
@@ -516,7 +557,8 @@ final class PlacementEngine {
                 variantId: match.variant.id
             ),
             deadline: deadline,
-            surveys: Survey.parse(paywall.surveys)
+            surveys: Survey.parse(paywall.surveys),
+            isTest: snapshot.isTest
         )
     }
 
@@ -535,7 +577,9 @@ final class PlacementEngine {
             properties["epoch"] = AnyCodable(match.audience.epoch)
             properties["variant_id"] = AnyCodable(match.variant.id)
         }
-        runtime?.dependencies.track("$paywall_trigger", properties, .normal)
+        guard let dependencies = runtime?.dependencies else { return }
+        if dependencies.testMode.isActive { properties = TestMode.mark(properties) }
+        dependencies.track("$paywall_trigger", properties, .normal)
     }
 
     /// Stores the sticky assignment and tries to sync when it changed.

@@ -35,7 +35,7 @@ final class PaywallFlowVectorsTests: XCTestCase {
         case .close: return ["type": .string("close")]
         case .restore: return ["type": .string("restore")]
         case .requestReview: return ["type": .string("request-review")]
-        case .purchase(let productId, let closes):
+        case .purchase(let productId, let closes, _):
             return ["type": .string("purchase"), "productId": .string(productId), "closeOnSuccess": .bool(closes)]
         case .openURL(let url, let inApp):
             return ["type": .string("open-url"), "url": .string(url), "mode": .string(inApp ? "in-app" : "external")]

@@ -14,6 +14,8 @@ private final class FakeSurface: PaywallSurface {
     func reload() { reloads += 1 }
     func notify(_ message: String) { notices.append(message) }
     func showSurvey(_ survey: Survey, labels: SurveyLabels) {}
+    func showTestBanner(_ text: String) {}
+    func askTestPurchase(_ labels: TestModeLabels, hasTrial: Bool) async -> TestPurchaseChoice { .cancel }
     func dismiss() async { dismissed = true }
 }
 

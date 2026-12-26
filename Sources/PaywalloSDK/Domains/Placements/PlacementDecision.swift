@@ -7,6 +7,8 @@ struct SubscriptionSnapshot: Equatable {
 
     var status: Status = .unknown
     var entitlements: Set<String> = []
+    /// `device.subscriptionState`; no part in who is a subscriber.
+    var state: String?
 
     /// Active entitlements = products of the local transactions ∪ the server's product,
     /// mapped by `products[].entitlements` (CONTRATO §4). `localProductIds` is `nil` when the
@@ -44,6 +46,22 @@ struct SubscriptionSnapshot: Equatable {
 struct ConfirmedSubscription {
     let status: SubscriptionStatusResponse
     let confirmedAt: Date
+
+    /// `device.subscriptionState`: absent when unknown to this version or no longer certain.
+    func state(isSubscriber: Bool, now: Date) -> String? {
+        guard let state = status.subscriptionState else { return nil }
+        switch state {
+        case "active", "trial", "cancelled", "trial_cancelled":
+            return status.isLapsed(confirmedAt: confirmedAt, now: now) ? nil : state
+        case "none", "expired":
+            // In sandbox, or without the store notices, the server does not know the subscription.
+            return isSubscriber ? nil : state
+        case "billing_issue":
+            return state
+        default:
+            return nil
+        }
+    }
 }
 
 extension SubscriptionStatusResponse {
@@ -72,6 +90,8 @@ struct PlacementSnapshot {
     let distinctId: String
     let subscription: SubscriptionSnapshot
     let context: EvaluationContext
+    /// Of a tester: the display limits do not apply.
+    var isTest = false
 }
 
 @MainActor
@@ -102,6 +122,12 @@ enum PlacementDecision {
         return assigned?.isKnown == true ? assigned : nil
     }
 
+    private static func allows(
+        _ audience: ConfigAudience, _ snapshot: PlacementSnapshot, _ store: PlacementStore
+    ) -> Bool {
+        snapshot.isTest || store.allows(audience.id, audience.limit, now: snapshot.context.now)
+    }
+
     /// Audiences in order: entitlement → filter → limit. The first that passes wins.
     static func match(
         _ campaigns: [ConfigCampaign], _ snapshot: PlacementSnapshot, _ store: PlacementStore
@@ -110,7 +136,7 @@ enum PlacementDecision {
             for audience in campaign.audiences ?? [] {
                 guard matchesEntitlement(audience.entitlement, snapshot.subscription),
                       ConditionEvaluator.evaluate(audience.filter, snapshot.context),
-                      store.allows(audience.id, audience.limit, now: snapshot.context.now) else { continue }
+                      allows(audience, snapshot, store) else { continue }
                 return variant(audience, snapshot, store).map {
                     PlacementMatch(campaign: campaign, audience: audience, variant: $0)
                 }
@@ -127,7 +153,7 @@ enum PlacementDecision {
         for audience in campaign.audiences ?? [] {
             guard matchesEntitlement(audience.entitlement, snapshot.subscription) else { continue }
             let result = ConditionEvaluator.evaluateForPreload(audience.filter, snapshot.context)
-            guard result != .no, store.allows(audience.id, audience.limit, now: snapshot.context.now) else { continue }
+            guard result != .no, allows(audience, snapshot, store) else { continue }
             if let variant = variant(audience, snapshot, store), !variant.isHoldout {
                 found.append(PlacementMatch(campaign: campaign, audience: audience, variant: variant))
             }

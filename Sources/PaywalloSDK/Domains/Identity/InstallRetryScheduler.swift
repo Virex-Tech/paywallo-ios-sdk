@@ -276,7 +276,11 @@ func extractDeferredAttribution(_ raw: Any?) -> AttributionInput? {
         return value
     }
 
-    let input = AttributionInput(
+    func id(_ key: String) -> String? {
+        field(key).flatMap { value in value.utf8.allSatisfy { (48...57).contains($0) } ? value : nil }
+    }
+
+    var input = AttributionInput(
         utmSource: field("utmSource"),
         utmMedium: field("utmMedium"),
         utmCampaign: field("utmCampaign"),
@@ -293,6 +297,10 @@ func extractDeferredAttribution(_ raw: Any?) -> AttributionInput? {
     // `matchType` and `installReferrerSource` are stamped by the caller — kept out here
     // so `hasAnyField` reflects the server's own attribution fields only.
     guard input.hasAnyField else { return nil }
+    // After the check: the ids alone are not an attribution.
+    input.campaignId = id("campaignId")
+    input.adsetId = id("adsetId")
+    input.adId = id("adId")
     return input
 }
 

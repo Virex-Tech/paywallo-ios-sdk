@@ -56,6 +56,18 @@ public final class IAPService: @unchecked Sendable {
     /// `isSale` is `false` for a refund or cancellation.
     var onSaleSettled: ((_ isSale: Bool) -> Void)?
 
+    /// The test mode of the SDK. An `IAPService` the app made itself follows it too.
+    var testMode: () -> TestMode? = { nil }
+    /// The sheet in place of the store's. With no screen to show it on (macOS), it is a purchase.
+    var askTestPurchase: @MainActor (_ hasTrial: Bool) async -> TestPurchaseChoice = { hasTrial in
+        #if canImport(UIKit) && canImport(WebKit)
+        let labels = TestModeLabels(language: Localization.shared.getCurrentLanguage())
+        return await PlacementPresenter.askTestPurchase(labels, hasTrial: hasTrial)
+        #else
+        return .purchase
+        #endif
+    }
+
     /// The id of old installs, whose token may differ from the one of `distinctId`.
     var anonId: () -> String? = { nil }
 
@@ -130,6 +142,7 @@ public final class IAPService: @unchecked Sendable {
 
     public convenience init(apiClient: ApiClient, debug: Bool = false) {
         self.init(apiClient: apiClient, debug: debug, ledger: .shared, retryQueue: .shared)
+        testMode = { PaywalloClient.shared.testMode }
         transactionEmitter = makeDefaultEmitter()
     }
 
@@ -403,7 +416,49 @@ public final class IAPService: @unchecked Sendable {
         placement: String? = nil,
         variantKey: String? = nil
     ) async -> PurchaseResult {
-        await purchase(productId: productId, distinctId: distinctId, paywallId: placement, variantId: variantKey)
+        // The only door of a purchase made without a paywall v2, which takes its own detour.
+        if let mode = testMode(), let tester = mode.tester {
+            // In its own task: the sheet stays open after the caller is cancelled.
+            return await Task { await self.simulatePurchase(productId, mode, tester) }.value
+        }
+        return await purchase(productId: productId, distinctId: distinctId, paywallId: placement, variantId: variantKey)
+    }
+
+    /// Nothing of a sale happens here: no store, ledger, event nor server.
+    private func simulatePurchase(_ productId: String, _ mode: TestMode, _ tester: String) async -> PurchaseResult {
+        guard let token = beginPurchase(productId) else { return Self.alreadyRunning() }
+        defer { endPurchase(token) }
+        var product = getProduct(productId)
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *), product == nil, let found = await catalogProduct(productId) {
+            product = buildProductFromStoreKit(found)
+        }
+        #endif
+        let hasTrial = product?.trialDays != nil
+        let ask = askTestPurchase
+        let status = await mode.purchase(productId, isConsumable: product?.type == .consumable, buyer: tester) {
+            await ask(hasTrial)
+        }
+        switch status {
+        case .purchased:
+            return PurchaseResult(success: true, purchase: Self.simulated(productId))
+        case .cancelled:
+            return PurchaseResult(success: false, error: PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled))
+        default:
+            return PurchaseResult(success: false, error: PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed))
+        }
+    }
+
+    private static func simulated(_ productId: String) -> Purchase {
+        Purchase(
+            productId: productId, transactionId: "test.\(productId)",
+            transactionDate: Date().timeIntervalSince1970 * 1000, receipt: "", platform: .ios
+        )
+    }
+
+    private static func alreadyRunning() -> PurchaseResult {
+        let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "A purchase is already in progress.")
+        return PurchaseResult(success: false, error: error)
     }
 
     /// `needsReceipt`: a consumable only counts as handed over after `confirmReceipt`.
@@ -412,10 +467,7 @@ public final class IAPService: @unchecked Sendable {
     ) async -> PurchaseResult {
         // The buyer is who taps, even if the user changes before the approval.
         let buyer = distinctId.flatMap { $0.isEmpty ? nil : $0 } ?? transactionEmitter?.distinctId()
-        guard let token = beginPurchase(productId) else {
-            let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "A purchase is already in progress.")
-            return PurchaseResult(success: false, error: error)
-        }
+        guard let token = beginPurchase(productId) else { return Self.alreadyRunning() }
 
         defer { endPurchase(token) }
         // Paid before and never handed over, whoever paid: the sheet would charge it again. The
@@ -916,7 +968,8 @@ public final class IAPService: @unchecked Sendable {
 
     /// Restores from the active StoreKit transactions, which are already verified.
     public func restore(distinctId: String?) async -> [Purchase] {
-        await restoreEntitlements().map { $0.purchase }
+        if let mode = testMode(), mode.isActive { return mode.purchases.map { Self.simulated($0.productId) } }
+        return await restoreEntitlements().map { $0.purchase }
     }
 
     /// Restore asked on a paywall that sells `storeIds`.

@@ -640,6 +640,106 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(presenter.presented.count, 1)
     }
 
+    // MARK: - Device attributes read in the background
+
+    private func device(_ engine: PlacementEngine) async -> [String: JSONValue] {
+        let empty = PlacementConfigDocument(schemaVersion: 1, campaigns: [], paywalls: nil, products: nil)
+        let snapshot = await engine.takeSnapshot(empty, placement: "p", params: [:], needsSubscription: true)
+        return snapshot.context.device
+    }
+
+    private func serve(adding extra: [String: String]) {
+        serve(config())
+        let healthy = StubProtocol.handler
+        StubProtocol.handler = { request in
+            let (status, headers, body) = healthy?(request) ?? (500, [:], Data())
+            return (status, headers.merging(extra) { _, new in new }, body)
+        }
+    }
+
+    func testTheCountryOfTheIpComesInThe200AndInThe304() async {
+        serve(adding: ["X-Paywallo-Country": "BR"])
+        let engine = makeEngine()
+        await engine.preload([])
+        let first = await device(engine)["ipCountry"]
+        XCTAssertEqual(first, .string("BR"))
+
+        // From here on the etag matches: every answer is a 304.
+        let answers: [(headers: [String: String], expected: String)] = [
+            (["x-paywallo-country": "us"], "US"), ([:], "US"), (["X-Paywallo-Country": "?"], "US"),
+        ]
+        for answer in answers {
+            serve(adding: answer.headers)
+            let updated = await engine.runtime?.config.refresh()
+            XCTAssertEqual(updated, false)
+            let country = await device(engine)["ipCountry"]
+            XCTAssertEqual(country, .string(answer.expected), "\(answer.headers)")
+        }
+
+        let nextLaunch = await device(makeEngine())["ipCountry"]
+        XCTAssertEqual(nextLaunch, .string("US"))
+    }
+
+    func testTheDecisionDoesNotWaitForTheStorefront() async {
+        serve(config())
+        let gate = DeadlineGate()
+        let engine = makeEngine(configure: { dependencies in
+            dependencies.storefrontCountry = {
+                await gate.wait()
+                return "BR"
+            }
+        })
+        await register(engine)
+        XCTAssertEqual(presenter.presented.count, 1)
+        let before = await device(engine)["storefrontCountry"]
+        XCTAssertNil(before)
+
+        await gate.fire()
+        for _ in 0..<400 where storage.get(PaywalloConstants.storefrontCountryKey) == nil { await pause(5) }
+        let after = await device(engine)["storefrontCountry"]
+        XCTAssertEqual(after, .string("BR"))
+
+        let nextLaunch = await device(makeEngine())["storefrontCountry"]
+        XCTAssertEqual(nextLaunch, .string("BR"), "a store that does not say keeps the last answer")
+    }
+
+    func testTheSubscriptionStateIsTheServersOrTheLastOneSaved() async {
+        serve(config())
+        func answer(_ state: String) -> ConfirmedSubscription {
+            ConfirmedSubscription(
+                status: SubscriptionStatusResponse(
+                    hasActiveSubscription: false, subscription: nil, subscriptionState: state
+                ),
+                confirmedAt: Date()
+            )
+        }
+        let billing = answer("billing_issue")
+        let expired = answer("expired")
+        let answered = await device(makeEngine(configure: { dependencies in
+            dependencies.remoteSubscription = { billing }
+            dependencies.savedSubscription = { expired }
+        }))
+        XCTAssertEqual(answered["subscriptionState"], .string("billing_issue"))
+
+        let mute = await device(makeEngine(configure: { dependencies in
+            dependencies.savedSubscription = { expired }
+        }))
+        XCTAssertEqual(mute["subscriptionState"], .string("expired"))
+        XCTAssertEqual(mute["subscriptionStatus"], .string("unknown"), "the saved state does not decide access")
+
+        let never = await device(makeEngine())
+        XCTAssertNil(never["subscriptionState"])
+
+        for unaware in [answer("none"), expired] {
+            let subscriber = await device(makeEngine(configure: { dependencies in
+                dependencies.localProductIds = { ["pro.month"] }
+                dependencies.remoteSubscription = { unaware }
+            }))
+            XCTAssertNil(subscriber["subscriptionState"], "the device has access, the server does not know it")
+            XCTAssertEqual(subscriber["subscriptionStatus"], .string("active"))
+        }
+    }
+
     // MARK: - Without a cached config
 
     func testAutomaticWaitsForTheFirstConfig() async {
@@ -830,6 +930,104 @@ final class PlacementEngineTests: XCTestCase {
         await register(engine)
         XCTAssertEqual(results, ["skip:no_audience_match", "feature"])
         XCTAssertEqual(triggers(), ["paywall", "skipped"])
+    }
+
+    // MARK: - Test mode
+
+    private func tester() -> TestMode {
+        let mode = TestMode(storage: MemoryStorage.make())
+        mode.setUser("user-1")
+        mode.answer(until: Date().addingTimeInterval(3600), userId: "user-1")
+        return mode
+    }
+
+    func testATesterSeesThePaywallAgainDespiteTheLimit() async {
+        serve(config(limit: #"{"count":1,"unit":"ever"}"#))
+        let mode = tester()
+        let engine = makeEngine { $0.testMode = mode }
+        await register(engine)
+        await register(engine)
+        XCTAssertEqual(triggers(), ["paywall", "paywall"])
+        XCTAssertEqual(presenter.presented.map(\.isTest), [true, true])
+        XCTAssertTrue(tracked.allSatisfy { $0.1["testMode"]?.value as? Bool == true })
+        // The server keeps testers out and answers no assignment: the local decision stands.
+        XCTAssertEqual(engine.runtime?.store.state.assignments["a1"]?.variantId, "v1")
+    }
+
+    func testASimulatedPurchaseGivesAccessWithoutTellingTheServer() async {
+        serve(config(gating: "gated"))
+        let mode = tester()
+        var refreshes = 0
+        let engine = makeEngine {
+            $0.testMode = mode
+            $0.purchaseCompleted = { refreshes += 1 }
+        }
+        presenter.act = { _, events in
+            events.onVisible()
+            events.onPurchased()
+            _ = mode.record("pro.month", isTrial: true, buyer: "user-1")
+            return .purchased
+        }
+        await register(engine)
+        XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
+        await pause(50)
+        XCTAssertEqual(refreshes, 0)
+
+        let bought = await device(engine)
+        XCTAssertEqual(bought["subscriptionStatus"], .string("active"))
+        XCTAssertEqual(bought["subscriptionState"], .string("trial"))
+        await register(engine)
+        XCTAssertEqual(presenter.presented.count, 1, "a subscriber is out of the audience")
+
+        mode.setUser("other")
+        let after = await device(engine)
+        XCTAssertNotEqual(after["subscriptionStatus"], .string("active"))
+        XCTAssertNil(after["subscriptionState"])
+    }
+
+    func testTheSubscriptionStateOfTheServerComesBeforeTheSimulatedOne() async {
+        serve(config())
+        let mode = tester()
+        mode.record("pro.month", isTrial: false, buyer: "user-1")
+        for (state, expected) in [("trial", "trial"), ("expired", "active")] {
+            let answer = ConfirmedSubscription(
+                status: SubscriptionStatusResponse(
+                    hasActiveSubscription: state == "trial", subscription: nil, subscriptionState: state
+                ),
+                confirmedAt: Date()
+            )
+            let got = await device(makeEngine(configure: { dependencies in
+                dependencies.testMode = mode
+                dependencies.remoteSubscription = { answer }
+            }))
+            XCTAssertEqual(got["subscriptionState"], .string(expected), state)
+        }
+    }
+
+    func testTheStatusIsConfirmedOnLaunchWithoutHoldingTheDecision() async {
+        serve(config())
+        let gate = DeadlineGate()
+        var asked = 0
+        let engine = makeEngine(configure: { dependencies in
+            dependencies.confirmSubscription = {
+                asked += 1
+                await gate.wait()
+            }
+        })
+        await register(engine)
+        XCTAssertEqual(presenter.presented.count, 1)
+        for _ in 0..<400 where asked == 0 { await pause(5) }
+        XCTAssertEqual(asked, 1)
+        await gate.fire()
+    }
+
+    func testWhoHasNoCampaignDoesNotConfirmTheStatus() async {
+        serve(#"{"schemaVersion":1,"campaigns":[]}"#)
+        var asked = 0
+        let engine = makeEngine(configure: { $0.confirmSubscription = { asked += 1 } })
+        await register(engine)
+        await pause(100)
+        XCTAssertEqual(asked, 0)
     }
 
     func testHoldoutCountsAndSkips() async {

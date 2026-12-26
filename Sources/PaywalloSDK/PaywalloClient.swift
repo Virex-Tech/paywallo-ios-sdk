@@ -15,6 +15,7 @@ public final class PaywalloClient {
     private var sessionLifecycle: SessionLifecycle?
     private var eventBatcher = EventBatcher()
     private var subscriptionManager = SubscriptionManager()
+    var testMode: TestMode { subscriptionManager.testMode }
     private var subscriptionCache = SubscriptionCache()
     private var onboardingManager = OnboardingManager()
     private var notificationsManager: NotificationsManager?
@@ -481,13 +482,17 @@ public final class PaywalloClient {
             await resolveSessionFlags(api: api, keys: sessionFlagConfig.keys)
         }
 
+        // Before the user is set: that is what tells whose test mode was saved.
+        await subscriptionManager.testMode.load()
+
         // 18. Mark ready. The status is of this user from the first question on.
         subscriptionManager.setUserId(identityManager.getDistinctId())
         isReadyFlag = true
 
         // 19. Preload subscription status (fire-and-forget)
-        Task {
-            _ = await self.subscriptionManager.hasActiveSubscription()
+        let statusPreload = Task {
+            let manager = self.subscriptionManager
+            _ = await manager.hasActiveSubscription(forceRefresh: manager.needsFreshStatus)
         }
 
         // 20. Heartbeat crash recovery (fire-and-forget)
@@ -526,7 +531,7 @@ public final class PaywalloClient {
 
         // 22. Paywalls v2. The engine boots in the background: init never waits for it. Last,
         // so the heartbeat crash recovery above runs before any new paywall writes its own.
-        await startPlacements(api: api, iap: iap)
+        await startPlacements(api: api, iap: iap, statusPreload: statusPreload)
     }
 
     // MARK: - Ready
@@ -713,15 +718,22 @@ public final class PaywalloClient {
     // MARK: - Subscription
 
     public func hasActiveSubscription(forceRefresh: Bool = false) async -> Bool {
-        await subscriptionManager.hasActiveSubscription(forceRefresh: forceRefresh)
+        let active = await subscriptionManager.hasActiveSubscription(forceRefresh: forceRefresh)
+        return active || testMode.subscription != nil
     }
 
     public func getSubscription(forceRefresh: Bool = false) async -> Subscription? {
-        await subscriptionManager.getSubscription(forceRefresh: forceRefresh)
+        let status = await subscriptionManager.getSubscriptionStatus(forceRefresh: forceRefresh)
+        if status.hasActiveSubscription, let paid = status.subscription { return paid }
+        return testMode.subscription ?? status.subscription
     }
 
     /// Restores purchases and returns a `RestoreResult` — mirrors RN `restorePurchases() → RestoreResult`.
     public func restorePurchases() async throws -> RestoreResult {
+        if testMode.isActive {
+            let simulated = testMode.purchases.map { $0.productId }
+            return RestoreResult(success: !simulated.isEmpty, restoredProducts: simulated)
+        }
         let status = try await subscriptionManager.restorePurchases()
         let productId = status.subscription?.productId
         let restoredProducts: [String] = productId.map { [$0] } ?? []
@@ -1200,7 +1212,7 @@ public final class PaywalloClient {
         return (!used, firstSeen.flatMap { ISO8601DateFormatter().date(from: $0) })
     }
 
-    private func startPlacements(api: ApiClient, iap: IAPService) async {
+    private func startPlacements(api: ApiClient, iap: IAPService, statusPreload: Task<Void, Never>) async {
         let prior = priorUse
         var dependencies = PlacementDependencies(
             api: api,
@@ -1212,16 +1224,24 @@ public final class PaywalloClient {
         dependencies.userProperties = { [weak self] in self?.identityManager.getProperties() ?? [:] }
         dependencies.email = { [weak self] in self?.identityManager.getEmail() }
         dependencies.attribution = { [weak self] in self?.attributionTracker.get() }
-        dependencies.deepLinkCampaign = { DeferredDeepLinkStore.shared.get()?.campaign }
+        dependencies.deepLink = { DeferredDeepLinkStore.shared.get() }
         dependencies.updateProperties = { [weak self] in await self?.identityManager.updateProperties($0) }
         dependencies.localProductIds = {
             guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
             return await StoreKitManager.shared.getActiveEntitlements().map { $0.transaction.productID }
         }
         dependencies.remoteSubscription = { [weak self] in await self?.subscriptionManager.statusIfKnown() }
+        dependencies.confirmSubscription = { [weak self] in
+            // The preload may be asking already.
+            await statusPreload.value
+            await self?.subscriptionManager.confirmStatus()
+        }
+        dependencies.savedSubscription = { [weak self] in await self?.subscriptionManager.savedStatus() }
+        dependencies.storefrontCountry = { await StorefrontCountry.current() }
         dependencies.purchaseCompleted = { [weak self] in await self?.subscriptionManager.onPurchaseComplete() }
         dependencies.firstSeen = { prior?.firstSeen }
         dependencies.isNewInstall = { prior?.isNewInstall ?? false }
+        dependencies.testMode = subscriptionManager.testMode
 
         #if canImport(UIKit) && canImport(WebKit)
         let presentation = PresentationDependencies(
@@ -1254,7 +1274,10 @@ public final class PaywalloClient {
                     await self?.notificationsManager?.requestPushPermission()
                 }
             },
-            language: { (Localization.shared.getCurrentLanguage(), Localization.defaultLanguage) }
+            language: { (Localization.shared.getCurrentLanguage(), Localization.defaultLanguage) },
+            testMode: subscriptionManager.testMode,
+            startedTrial: { await iap.startedTrial($0) },
+            trialReminders: subscriptionManager.trialReminders
         )
         let webURL: () -> String? = { [weak api] in api?.getWebUrl() }
         // Before looking at the state, so the change cannot fall in between.
@@ -1275,10 +1298,12 @@ public final class PaywalloClient {
         }
         if foregroundObserver == nil {
             let engine = placementEngine
+            let manager = subscriptionManager
             foregroundObserver = NotificationCenter.default.addObserver(
                 forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
             ) { _ in
                 Task { @MainActor in engine.foreground() }
+                if manager.needsFreshStatus { Task { _ = await manager.getSubscriptionStatus(forceRefresh: true) } }
             }
         }
         #else

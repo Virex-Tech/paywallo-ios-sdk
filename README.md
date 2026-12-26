@@ -61,6 +61,11 @@ Paywallo.shared.register(placement: "onboarding_end", handler: handler)
 Para a prévia do editor por QR abrir no app, repasse toda URL recebida, inclusive a que abre
 o app do zero: `await Paywallo.shared.handleDeepLink(url)`.
 
+No modo de teste do painel, a compra do testador é simulada nos paywalls v2 e na compra direta pelo
+`IAPService`. O acesso simulado some ao reabrir o app do zero, e o paywall volta a aparecer.
+`restorePurchases()` e `IAPService.restore` devolvem só as compras simuladas, sem ir à loja. Quem
+acaba de virar testador é reconhecido na próxima abertura do app.
+
 ## Compras
 
 A transação verificada pelo StoreKit 2 é a prova da venda: não há validação no servidor. A
