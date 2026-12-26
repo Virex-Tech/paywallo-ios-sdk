@@ -200,11 +200,11 @@ public final class IAPService: @unchecked Sendable {
 
     /// `nil` while another purchase is running. A consumable the store never answered for is
     /// free again once it is known to be paid: the tap hands it over, without the store.
-    func beginPurchase(_ productId: String, buyer: String? = nil) -> UUID? {
+    func beginPurchase(_ productId: String) -> UUID? {
         stateLock.lock()
         defer { stateLock.unlock() }
         guard inFlight == nil,
-              !abandoned.values.contains(productId) || ledger.owed(productId, to: buyer) != nil else { return nil }
+              !abandoned.values.contains(productId) || ledger.owed(productId) != nil else { return nil }
         let token = UUID()
         inFlight = (token, productId, true)
         return token
@@ -400,15 +400,15 @@ public final class IAPService: @unchecked Sendable {
     ) async -> PurchaseResult {
         // The buyer is who taps, even if the user changes before the approval.
         let buyer = distinctId.flatMap { $0.isEmpty ? nil : $0 } ?? transactionEmitter?.distinctId()
-        guard let token = beginPurchase(productId, buyer: buyer) else {
+        guard let token = beginPurchase(productId) else {
             let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "A purchase is already in progress.")
             return PurchaseResult(success: false, error: error)
         }
 
         defer { endPurchase(token) }
-        // Paid before and never handed over: the sheet would charge it again. The sale goes
-        // out on its own; the signed receipt is not kept.
-        if let paid = ledger.owed(productId, to: buyer) {
+        // Paid before and never handed over, whoever paid: the sheet would charge it again. The
+        // sale goes out on its own, under its buyer; the signed receipt is not kept.
+        if let paid = ledger.owed(productId) {
             let result = PurchaseResult(success: true, purchase: Purchase(
                 productId: productId, transactionId: paid.transactionId, transactionDate: paid.purchasedAt,
                 receipt: "", platform: .ios
@@ -526,10 +526,7 @@ public final class IAPService: @unchecked Sendable {
         let sale = SaleFacts(transaction: transaction, storeProduct: product, cached: getProduct(productId))
         let wasErased = ledger.wasForgotten(distinctId)
         if transaction.isConsumable, transaction.ownershipType == .purchased {
-            ledger.owe(
-                sale.transactionId, productId: productId, to: wasErased ? nil : distinctId,
-                purchaseDate: transaction.purchaseDate
-            )
+            ledger.owe(sale.transactionId, productId: productId, purchaseDate: transaction.purchaseDate)
         }
         // Recording the event is local, so the buyer does not wait for the network here.
         let isNewSale = await settleSheet(
@@ -538,9 +535,8 @@ public final class IAPService: @unchecked Sendable {
         )
         if !isNewSale { ledger.closeAttempt(productId, attempt) }
         // The store hands back a consumable still open in place of a new one. Approved while this
-        // sheet was open, it is the answer to it.
-        if transaction.isConsumable, before.delivered.contains(sale.transactionId)
-            || ledger.isOwed(sale.transactionId, toOtherThan: distinctId) {
+        // sheet was open, or never taken by its buyer, it is the answer to it.
+        if transaction.isConsumable, before.delivered.contains(sale.transactionId) {
             let error = PurchaseErrorFactory.create(
                 PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
             )
@@ -824,10 +820,7 @@ public final class IAPService: @unchecked Sendable {
         let isOtherAccount = isOfNobodyHere && intent == nil && !isRecordedSale(update.transactionId)
         if intent != nil { ledger.markOwned(update.transactionId) }
         if update.isConsumable, update.type == .renewed, intent != nil || isOfErased {
-            ledger.owe(
-                update.transactionId, productId: update.productId, to: intent?.distinctId,
-                purchaseDate: update.purchaseDate
-            )
+            ledger.owe(update.transactionId, productId: update.productId, purchaseDate: update.purchaseDate)
         }
         if update.type == .refunded { ledger.dropOwed(update.transactionId) }
         let finish = isOfErased || ledger.isOwned(update.transactionId) ? update.finish : {}

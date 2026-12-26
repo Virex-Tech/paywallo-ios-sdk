@@ -68,6 +68,11 @@ transação só é finalizada depois que o evento está gravado em disco (até 2
 disso ela fica aberta e a App Store a reentrega). Ask to Buy devolve
 `PurchaseResult(pending: true)`, sem `error`.
 
+Consumível pago que não chegou ao app (tela fechada antes da resposta da loja, por exemplo) é
+entregue uma vez no próximo toque no mesmo produto, seja quem for o usuário, sem nova cobrança e
+com `receipt` vazio. Comprar de novo um produto vitalício devolve `success: true`, sem cobrar nem
+registrar outra venda.
+
 A URL padrão da API é `https://serverjs.paywallo.com.br`.
 
 ## App Tracking Transparency

@@ -36,11 +36,10 @@ final class PurchaseLedger: @unchecked Sendable {
     }
 
     /// A consumable paid and not handed over yet: the store does not give it back once finished.
+    /// Without the buyer: an id left behind by `reset()` never taps again, so whoever does gets it.
     struct Owed: Codable {
         let transactionId: String
         let productId: String
-        /// `nil`: its user was erased, so it is of whoever taps next on this device.
-        var distinctId: String?
         let purchasedAt: Double
     }
 
@@ -153,9 +152,6 @@ final class PurchaseLedger: @unchecked Sendable {
                     state.erased = (state.erased ?? []) + [erased]
                 }
             }
-            for index in (state.owed ?? []).indices where state.owed?[index].distinctId == distinctId {
-                state.owed?[index].distinctId = nil
-            }
             state.buyers = state.buyers?.filter { $0 != distinctId }
             state.attempts = state.attempts.filter { $0.value.distinctId != distinctId }
             state.pending = state.pending.filter { $0.value.distinctId != distinctId }
@@ -187,36 +183,26 @@ final class PurchaseLedger: @unchecked Sendable {
 
     // MARK: - Consumables to hand over
 
-    /// Written before the store forgets the purchase, and kept until `markDelivered`.
-    func owe(_ transactionId: String, productId: String, to distinctId: String?, purchaseDate: Date) {
+    /// Written before the store forgets the purchase, and kept until `markDelivered`, however long.
+    func owe(_ transactionId: String, productId: String, purchaseDate: Date) {
         mutate { state in
             let owed = state.owed ?? []
             guard state.delivered?.contains(transactionId) != true,
                   !owed.contains(where: { $0.transactionId == transactionId }) else { return }
             let entry = Owed(
-                transactionId: transactionId, productId: productId, distinctId: distinctId,
+                transactionId: transactionId, productId: productId,
                 purchasedAt: purchaseDate.timeIntervalSince1970 * 1000
             )
-            state.owed = Array((owed + [entry]).suffix(Self.maxIds))
+            state.owed = owed + [entry]
         }
     }
 
-    func owed(_ productId: String, to distinctId: String?) -> Owed? {
-        locked {
-            state.owed?.first { $0.productId == productId && ($0.distinctId == nil || $0.distinctId == distinctId) }
-        }
+    func owed(_ productId: String) -> Owed? {
+        locked { state.owed?.first { $0.productId == productId } }
     }
 
     func isOwed(_ transactionId: String) -> Bool {
         locked { state.owed?.contains { $0.transactionId == transactionId } ?? false }
-    }
-
-    func isOwed(_ transactionId: String, toOtherThan distinctId: String?) -> Bool {
-        locked {
-            (state.owed ?? []).contains {
-                $0.transactionId == transactionId && $0.distinctId != nil && $0.distinctId != distinctId
-            }
-        }
     }
 
     func markDelivered(_ transactionId: String) {

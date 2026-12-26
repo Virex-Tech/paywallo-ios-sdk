@@ -587,6 +587,23 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
     }
 
+    /// A lifetime product bought again through the public API.
+    func testALifetimeBoughtAgainIsASuccessWithoutASale() async {
+        service.isOpenInStore = { _ in false }
+        for isRecorded in [false, true] {
+            let lifetime = earlier(newId())
+            if isRecorded { ledger.markEmitted(String(lifetime.id)) }
+            service.productLookup = { _ in ["product"] }
+            service.storeSheet = { _, _ in (lifetime, "jws") }
+
+            let result = await service.purchase(productId: "p", distinctId: "buyer")
+
+            XCTAssertTrue(result.success)
+            XCTAssertEqual(result.purchase?.transactionId, String(lifetime.id))
+            XCTAssertTrue(spy.sent.isEmpty)
+        }
+    }
+
     func testAnEarlierPurchaseAlreadyRecordedIsOnlyFinished() async {
         let id = newId()
         ledger.markEmitted(String(id))
@@ -1015,8 +1032,6 @@ final class SaleRulesTests: XCTestCase {
             relaunch()
             let opened = Counter()
 
-            let stranger = await cancel("p", by: "someone else")
-            XCTAssertEqual(PaywallPurchaseStatus(stranger), .cancelled, "it is of who paid")
             let next = await buy(coins(), during: { opened.add() }, needsReceipt: true)
 
             XCTAssertEqual(opened.value, 0, "charged again")
@@ -1032,19 +1047,64 @@ final class SaleRulesTests: XCTestCase {
         }
     }
 
+    /// After `reset()` the id that paid never taps again.
+    func testAPaidConsumableGoesOnceToWhoeverTaps() async {
+        for isErased in [false, true] {
+            setSpy()
+            open(daysAgo: 0, pending: true)
+            let paid = coins()
+            await service.process(service.incoming(paid, type: .renewed))
+            if isErased { ledger.forgetBuyer("buyer") }
+            relaunch()
+
+            let next = await cancel("p", by: "someone else")
+
+            XCTAssertTrue(next.success)
+            XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
+            XCTAssertEqual(spy.sent, ["\(paid.id):completed:buyer"], "the sale stays of who paid")
+            let again = await cancel("p", by: "buyer")
+            XCTAssertEqual(PaywallPurchaseStatus(again), .cancelled, "delivered once")
+        }
+    }
+
+    /// Approved for another user while this sheet was open, and nobody took it.
+    func testTheSheetHandsOverTheConsumableNobodyTook() async {
+        open(daysAgo: 0, pending: true, buyer: "first")
+        let paid = coins()
+        let service = service!
+
+        let result = await buy(paid, during: { await service.process(service.incoming(paid, type: .renewed)) })
+
+        XCTAssertTrue(result.success)
+        XCTAssertEqual(result.purchase?.transactionId, String(paid.id))
+        XCTAssertEqual(spy.sent, ["\(paid.id):completed:first"])
+        let again = await buy(paid)
+        XCTAssertFalse(again.success, "delivered once")
+    }
+
+    func testAConsumableNotHandedOverNeverExpires() async {
+        ledger.owe("old", productId: "p", purchaseDate: Date().addingTimeInterval(-400 * 86_400))
+        for index in 0...500 { ledger.owe("t\(index)", productId: "other", purchaseDate: Date()) }
+        relaunch()
+
+        let next = await cancel("p", by: "buyer")
+
+        XCTAssertEqual(next.purchase?.transactionId, "old")
+    }
+
     /// The store call hangs, but the listener brings the purchase.
     func testAnAbandonedConsumableIsFreeOnceItIsPaid() async throws {
         _ = try XCTUnwrap(service.beginPurchase("p"))
         service.abandonPurchase()
         open(daysAgo: 0)
-        XCTAssertNil(service.beginPurchase("p", buyer: "buyer"))
+        XCTAssertNil(service.beginPurchase("p"))
         let paid = coins()
 
         await service.process(service.incoming(paid, type: .renewed))
         let next = await cancel("p", by: "buyer")
 
         XCTAssertEqual(next.purchase?.transactionId, String(paid.id))
-        XCTAssertNil(service.beginPurchase("p", buyer: "buyer"), "the store call still hangs")
+        XCTAssertNil(service.beginPurchase("p"), "the store call still hangs")
     }
 
     func testATapOnAnotherProductDoesNotSpendAPaidConsumable() async {

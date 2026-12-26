@@ -82,12 +82,14 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha,
   mesmo depois de reabrir o app.
 - Consumível pago que ninguém recebeu (paywall fechado antes da resposta da loja, aprovação com o
-  paywall fechado, app encerrado no meio) é entregue no próximo toque de quem pagou no mesmo
-  produto, sem abrir a loja nem cobrar de novo. Nesse caso `purchase()` devolve `receipt` vazio.
+  paywall fechado, app encerrado no meio) é entregue uma vez no próximo toque no mesmo produto,
+  sem abrir a loja nem cobrar de novo, seja quem for o usuário (depois de `reset()` o id de quem
+  pagou não volta). A venda continua no nome de quem comprou, e a entrega guardada não expira.
+  Nesse caso `purchase()` devolve `receipt` vazio.
   Tocar em outro produto não o gasta. Vale também para a compra direta cuja `Task` foi cancelada
   com a folha aberta: ela responde `pending: true`, e o próximo `purchase()` do produto o entrega.
 - Compra pendente de um usuário, aprovada depois de `reset()`, não fecha como comprado o paywall
-  que outro usuário abriu nem gasta a entrega de quem pagou.
+  que outro usuário abriu nem gasta a entrega: só um toque no produto a recebe.
 - A folha e o aviso da loja com a mesma transação ao mesmo tempo: uma venda só, sempre
   finalizada.
 - Compra aprovada com o paywall aberto não é entregue de novo se a loja a devolver no toque
