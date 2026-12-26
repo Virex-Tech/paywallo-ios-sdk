@@ -267,6 +267,17 @@ final class AdRevenueQueueTests: XCTestCase {
         XCTAssertEqual(left, 0)
     }
 
+    func testTheFirstFailedSendWaitsOneMinuteNotFive() async {
+        let (queue, server) = await makeQueue()
+        await server.set(status: 503)
+        await put(queue, "sum")
+        await queue.process()
+
+        let item = await queue.snapshot()[0]
+        let wait = item.nextAt - Date().timeIntervalSince1970 * 1000
+        XCTAssertTrue((55_000...60_000).contains(wait), "waits \(wait) ms")
+    }
+
     func testItNeverGivesUpByAttempts() async {
         for _ in 0..<4 {
             let (queue, server) = await makeQueue()

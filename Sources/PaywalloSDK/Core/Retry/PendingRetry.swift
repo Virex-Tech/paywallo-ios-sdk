@@ -351,7 +351,10 @@ public actor PendingRetry {
                 await persist()
                 return
             }
-            let step = min(items[index].attempts, PaywalloConstants.pendingRetryDelaysMs.count - 1)
+            // Critical: the first wait was set when the item was saved. Ad revenue is saved
+            // due at once, so its first failed send waits the first delay here.
+            let failed = maxAgeMs == nil ? items[index].attempts : items[index].attempts - 1
+            let step = min(failed, PaywalloConstants.pendingRetryDelaysMs.count - 1)
             items[index].nextAt = Self.nowMs() + Double(PaywalloConstants.pendingRetryDelaysMs[step])
             await persist()
         }
