@@ -7,12 +7,14 @@ final class PaywalloClientTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        try await SharedKeychainLock.acquire()
         // Reset singleton state before each test
         await PaywalloClient.shared.fullReset()
     }
 
     override func tearDown() async throws {
         await PaywalloClient.shared.fullReset()
+        SharedKeychainLock.release()
         try await super.tearDown()
     }
 

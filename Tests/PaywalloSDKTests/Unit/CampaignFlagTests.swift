@@ -186,6 +186,16 @@ final class FlagServiceTests: XCTestCase {
 
 final class CampaignGateServiceTests: XCTestCase {
 
+    override func setUp() async throws {
+        try await super.setUp()
+        try await SharedKeychainLock.acquire()
+    }
+
+    override func tearDown() async throws {
+        SharedKeychainLock.release()
+        try await super.tearDown()
+    }
+
     // MARK: - Preload TTL tests
 
     func testPreloadCampaign_cachedEntryServedBeforeExpiry() async {

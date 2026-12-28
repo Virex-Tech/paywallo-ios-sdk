@@ -347,6 +347,14 @@ final class PlacementVectorsTests: XCTestCase {
             }
             if !expectsPost { try await Task.sleep(nanoseconds: 100_000_000) }
 
+            // The server's answer to the sync is adopted after the request leaves.
+            if let a = expected["assignment"] as? Obj {
+                let id = expected["audienceId"] as! String
+                for _ in 0..<400 where engine.runtime!.store.state.assignments[id]?.variantId != str(a["variantId"]) {
+                    try await Task.sleep(nanoseconds: 5_000_000)
+                }
+            }
+
             let state = engine.runtime!.store.state
             let result = !errors.isEmpty ? "error" : !skips.isEmpty ? (skips[0] == "holdout" ? "holdout" : "skipped") : "paywall"
             XCTAssertEqual(result, str(expected["result"]), name)

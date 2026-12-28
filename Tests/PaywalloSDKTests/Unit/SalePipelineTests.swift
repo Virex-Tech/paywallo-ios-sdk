@@ -369,6 +369,7 @@ final class SubscriptionAfterSaleTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
+        try await SharedKeychainLock.acquire()
         StatusStub.active = false
         StatusStub.hits = 0
         StatusStub.subscription = "null"
@@ -385,6 +386,11 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         manager.setApiClient(api)
         manager.setUserId("sale-\(UUID().uuidString)")
         try await Task.sleep(nanoseconds: 50_000_000)
+    }
+
+    override func tearDown() async throws {
+        SharedKeychainLock.release()
+        try await super.tearDown()
     }
 
     func testAnActiveCachedAnswerThatExpiredIsAskedAgain() async {
@@ -583,7 +589,11 @@ final class SubscriptionAfterSaleTests: XCTestCase {
         let first = launch(user)
         _ = await first.getSubscriptionStatus()
         first.setUserId("second-\(UUID().uuidString)")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        // The cache is cleared in its own task: wait for it, not for a fixed time.
+        for _ in 0..<1_000 {
+            guard await SubscriptionCache().get(user) != nil else { break }
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
         StatusStub.failing = true
 
         first.setUserId(user)
