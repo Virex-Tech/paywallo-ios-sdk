@@ -11,6 +11,7 @@ final class PlacementPresenter: PlacementPresenting {
     private let dependencies: PresentationDependencies
     private var current: PlacementViewController?
     private var warm: PaywalloWebView?
+    private var warmed = false
 
     init(webURL: @escaping () -> String?, dependencies: PresentationDependencies) {
         self.webURL = webURL
@@ -26,6 +27,9 @@ final class PlacementPresenter: PlacementPresenting {
         guard current == nil, let top = Self.topViewController(), let url = url(for: request.paywallId) else {
             return .loadFailed
         }
+        // On a slow network both would download the renderer at once and this one would time out.
+        warmed = true
+        warm = nil
         let controller = PlacementViewController(url: url, settings: request.settings)
         var dependencies = self.dependencies
         dependencies.openURL = { Self.open($0, inApp: $1) }
@@ -72,8 +76,10 @@ final class PlacementPresenter: PlacementPresenting {
 
     /// Downloads the renderer once so the first presentation finds it in the HTTP cache.
     func preload(_ request: PresentRequest) async {
-        guard warm == nil, let url = url(for: request.paywallId) else { return }
+        guard !warmed, let url = url(for: request.paywallId) else { return }
         _ = await dependencies.loadStoreProducts(Array(PaywallProductsBuilder.storeIds(request.products).values))
+        guard !warmed else { return }
+        warmed = true
         let view = PaywalloWebView(allowedOrigin: url)
         warm = view
         view.load(url: url)

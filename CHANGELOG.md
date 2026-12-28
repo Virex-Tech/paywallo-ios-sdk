@@ -55,6 +55,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 - `restorePurchases()` só perguntava ao servidor: quem reinstalava o app e já assinava recebia
   `success: false`. Agora valem também as compras ativas na App Store.
+- Paywalls v2: o aquecimento do renderizador para quando um paywall abre; numa rede lenta os dois
+  disputavam o download e o paywall podia fechar sem aparecer.
 - A medição da rede volta depois de `fullReset()` seguido de um novo `initialize()`.
 - Transação só é finalizada com o evento gravado em disco; o evento de transação não é
   descartado por erro 4xx/5xx nem expulso da fila.
