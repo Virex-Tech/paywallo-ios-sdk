@@ -91,6 +91,9 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   `other_account: true` no evento `transaction`. Ela não responde à compra em aberto nem é
   finalizada, salvo o consumível que a loja devolve ao tocar em comprar: aberto, ele impediria a
   compra nova. Venda e renovação de quem comprou neste aparelho vão para essa pessoa.
+- A renovação de assinatura que o SDK vendeu é finalizada na loja depois de registrada; antes ficava
+  aberta e voltava a cada abertura do app. A de assinatura vendida pelo app ou por outro SDK
+  continua aberta para quem a vendeu.
 - Tocar em comprar o que a família já compartilha fecha como restauração, sem registrar venda.
 - `deleteUserData()` também esquece as compras em aberto do usuário apagado.
 - Consumível que a loja devolve de novo não é entregue duas vezes: o segundo `purchase()` falha,

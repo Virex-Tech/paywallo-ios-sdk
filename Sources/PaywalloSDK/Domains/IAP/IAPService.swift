@@ -22,6 +22,10 @@ struct IncomingTransaction {
     /// Not `isPurchase`, but the store did not call it a renewal either.
     var isUnexplained = false
     var isConsumable = false
+    /// The store calls it a renewal.
+    var isRenewal = false
+    /// Shared by the first purchase, the renewals and the resubscriptions; `nil` when unknown.
+    var originalId: String?
 }
 #endif
 
@@ -674,6 +678,7 @@ public final class IAPService: @unchecked Sendable {
             if let lost = ledger.earlierIntent(
                 productId: sale.productId, purchaseDate: transaction.purchaseDate, accountToken: token, before: before
             ) {
+                markSold(transaction)
                 await settleDirect(
                     sale, distinctId: lost.distinctId ?? owner, paywallId: lost.paywallId, variantId: lost.variantId,
                     finish: finish
@@ -693,8 +698,15 @@ public final class IAPService: @unchecked Sendable {
             }
         }
 
+        markSold(transaction)
         await settleDirect(sale, distinctId: owner, paywallId: paywallId, variantId: variantId, finish: finish)
         return true
+    }
+
+    @available(iOS 15.0, macOS 12.0, *)
+    private func markSold(_ transaction: any VerifiedTransaction) {
+        guard !transaction.isConsumable else { return }
+        ledger.markSold(subscription: String(transaction.originalID))
     }
 
     /// In doubt it is open, and so a sale.
@@ -836,7 +848,9 @@ public final class IAPService: @unchecked Sendable {
             isOwnPurchase: transaction.ownershipType == .purchased,
             appAccountToken: transaction.appAccountToken,
             isUnexplained: transaction.isUnexplained,
-            isConsumable: transaction.isConsumable
+            isConsumable: transaction.isConsumable,
+            isRenewal: transaction.isRenewal,
+            originalId: String(transaction.originalID)
         )
     }
 
@@ -863,8 +877,8 @@ public final class IAPService: @unchecked Sendable {
         (try? await lookUp(productId, timeoutMs: Self.catalogTimeoutMs)) as? StoreKit.Product
     }
 
-    /// The SDK only finishes what it started; the rest is recorded once and stays open for
-    /// the app.
+    /// The SDK only finishes what it started and the renewals of what it sold; the rest is
+    /// recorded once and stays open for the app.
     func process(_ update: IncomingTransaction) async {
         // A sale from the old queue must be recorded before its redelivery is looked at.
         await legacyMigration?.value
@@ -882,12 +896,13 @@ public final class IAPService: @unchecked Sendable {
         )
         let isOfNobodyHere = update.appAccountToken != nil ? buyer == nil : isOfErased
         let isOtherAccount = isOfNobodyHere && intent == nil && !isRecordedSale(update.transactionId)
-        if intent != nil { ledger.markOwned(update.transactionId) }
+        if intent != nil { markStarted(update) }
         if update.isConsumable, update.type == .renewed, intent != nil || isOfErased {
             ledger.owe(update.transactionId, productId: update.productId, purchaseDate: update.purchaseDate)
         }
         if update.type == .refunded { ledger.dropOwed(update.transactionId) }
-        let finish = isOfErased || ledger.isOwned(update.transactionId) ? update.finish : {}
+        let isOurRenewal = update.isRenewal && update.originalId.map(ledger.hasSold(subscription:)) == true
+        let finish = isOfErased || isOurRenewal || ledger.isOwned(update.transactionId) ? update.finish : {}
 
         // Died between recording and forgetting the purchase: it is not open anymore.
         if emitted, intent != nil { ledger.clearIntent(update.productId) }
@@ -926,6 +941,13 @@ public final class IAPService: @unchecked Sendable {
         await settle(facts, paywallId: nil, variantId: nil, finish: finish)
     }
 
+    private func markStarted(_ transaction: IncomingTransaction) {
+        ledger.markOwned(transaction.transactionId)
+        if !transaction.isConsumable, let originalId = transaction.originalId {
+            ledger.markSold(subscription: originalId)
+        }
+    }
+
     /// A renewal never answers a purchase the user started. When the store does not say what it
     /// is, an open purchase of ours close to it does.
     private func reserveIntent(for transaction: IncomingTransaction) -> PurchaseLedger.Intent? {
@@ -945,7 +967,7 @@ public final class IAPService: @unchecked Sendable {
         guard transaction.isOwnPurchase else { return }
         let id = transaction.transactionId
         if let intent = reserveIntent(for: transaction) {
-            ledger.markOwned(id)
+            markStarted(transaction)
             if ledger.wasEmitted(id) {
                 ledger.clearIntent(transaction.productId)
                 await transaction.finish()

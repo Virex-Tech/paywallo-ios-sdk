@@ -47,8 +47,10 @@ final class PurchaseLedger: @unchecked Sendable {
         var emitted: [String] = []
         var attempts: [String: Intent] = [:]
         var pending: [String: Intent] = [:]
-        /// Transactions of purchases the SDK started: the only ones it finishes.
+        /// Transactions of purchases the SDK started: it finishes only these and `subscriptions`.
         var owned: [String]?
+        /// Original ids of the subscriptions the SDK sold: it finishes their renewals too.
+        var subscriptions: [String]?
         /// Cancelled or failed attempts: the store may still charge them.
         var failed: [String: Intent]?
         /// Who opened the store sheet on this device. The App Store delivers a purchase to
@@ -116,6 +118,19 @@ final class PurchaseLedger: @unchecked Sendable {
 
     func isOwned(_ transactionId: String) -> Bool {
         locked { state.owned?.contains(transactionId) ?? false }
+    }
+
+    /// Not `owned`: that one also has what another SDK sold and the sheet handed back.
+    func markSold(subscription originalId: String) {
+        mutate { state in
+            let sold = state.subscriptions ?? []
+            guard !sold.contains(originalId) else { return }
+            state.subscriptions = Array((sold + [originalId]).suffix(Self.maxIds))
+        }
+    }
+
+    func hasSold(subscription originalId: String) -> Bool {
+        locked { state.subscriptions?.contains(originalId) ?? false }
     }
 
     func beforeSheet(_ productId: String) -> BeforeSheet {

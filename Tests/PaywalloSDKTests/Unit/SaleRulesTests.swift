@@ -485,6 +485,119 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()))
     }
 
+    // MARK: - The renewal of a subscription the SDK sold is finished
+
+    private func renewal(_ id: UInt64, of originalId: UInt64, reason: Bool? = true) -> FakeTransaction {
+        let finished = finished
+        return FakeTransaction(
+            id: id, originalID: originalId, isRenewalReason: reason, onFinish: { finished.add() }
+        )
+    }
+
+    private func receive(_ transaction: FakeTransaction, _ type: TransactionUpdateType = .renewed) async -> Int {
+        let before = finished.value
+        await service.process(service.incoming(transaction, type: type))
+        return finished.value - before
+    }
+
+    func testTheRenewalOfASubscriptionSoldByTheSheetIsFinished() async {
+        let (first, second) = (newId(), newId())
+        _ = await buy(FakeTransaction(id: first, originalID: first))
+
+        let count = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(count, 1)
+        XCTAssertTrue(spy.sent.contains("\(second):renewed:current"))
+        XCTAssertNil(spy.last?["paywall_id"])
+    }
+
+    func testTheRenewalIsFinishedAfterTheAppReopens() async {
+        let (first, second) = (newId(), newId())
+        _ = await buy(FakeTransaction(id: first, originalID: first))
+        ledger = PurchaseLedger(storage: storage)
+        service = makeService()
+
+        let count = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(count, 1)
+    }
+
+    /// A resubscription keeps the original id of the first purchase, which may be of years ago.
+    func testTheRenewalOfAResubscriptionSoldByTheSheetIsFinished() async {
+        let (old, back, next) = (newId(), newId(), newId())
+        _ = await buy(FakeTransaction(id: back, originalID: old, isRenewalReason: false))
+
+        let count = await receive(renewal(next, of: old))
+
+        XCTAssertEqual(count, 1)
+    }
+
+    func testTheRenewalOfASaleApprovedLaterIsFinished() async {
+        let (first, second) = (newId(), newId())
+        open(daysAgo: 1, pending: true)
+        _ = await receive(FakeTransaction(id: first, originalID: first))
+
+        let count = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(count, 1)
+    }
+
+    /// Left open on purpose by an earlier version, and delivered again at every launch.
+    func testARenewalAlreadyRecordedIsFinishedWhenItComesBack() async {
+        let (first, second) = (newId(), newId())
+        _ = await buy(FakeTransaction(id: first, originalID: first))
+        ledger.markEmitted(String(second))
+        let sent = spy.sent
+
+        let count = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(count, 1)
+        XCTAssertEqual(spy.sent, sent)
+    }
+
+    func testARenewalNotRecordedStaysOpen() async {
+        let (first, second) = (newId(), newId())
+        _ = await buy(FakeTransaction(id: first, originalID: first))
+        spy.accepts = false
+
+        let count = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(count, 0)
+        XCTAssertFalse(ledger.wasEmitted(String(second)))
+    }
+
+    /// Sold by the app or by another SDK: recorded once, and who sold it finishes it.
+    func testTheRenewalOfASubscriptionSoldElsewhereStaysOpen() async {
+        let (first, second) = (newId(), newId())
+        let onPurchase = await receive(FakeTransaction(id: first, originalID: first))
+
+        let onRenewal = await receive(renewal(second, of: first))
+
+        XCTAssertEqual(onPurchase, 0)
+        XCTAssertEqual(onRenewal, 0)
+        XCTAssertEqual(spy.sent, ["\(first):completed:current", "\(second):renewed:current"].sorted())
+    }
+
+    /// Tapping buy on what another SDK sold does not make the subscription ours.
+    func testARenewalHandedBackByTheSheetDoesNotMakeTheSubscriptionOurs() async {
+        let (first, second, third) = (newId(), newId(), newId())
+        _ = await buy(renewal(second, of: first))
+
+        let count = await receive(renewal(third, of: first))
+
+        XCTAssertEqual(count, 0)
+    }
+
+    /// iOS 15 and 16 may not say what it is: in doubt it stays open.
+    func testWithoutTheReasonTheRenewalStaysOpen() async {
+        let (first, second) = (newId(), newId())
+        _ = await buy(FakeTransaction(id: first, originalID: first))
+
+        let count = await receive(renewal(second, of: first, reason: nil))
+
+        XCTAssertEqual(count, 0)
+    }
+
     /// iOS 15 and 16 may not say it: a new sale is not lost for that.
     func testWithoutTheReasonTheSheetSells() async {
         let id = newId()
