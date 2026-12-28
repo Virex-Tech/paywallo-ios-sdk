@@ -793,6 +793,37 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(found.first?.receipt, "jws")
     }
 
+    /// Reinstalled app or another device: the server does not know this user yet, the store does.
+    func testTheAppRestoreAsksTheStoreToo() async throws {
+        let sleep = RetryTiming.sleep
+        RetryTiming.sleep = { _ in }
+        defer { RetryTiming.sleep = sleep }
+        let client = PaywalloClient.shared
+        try await client.initialize(PaywalloInitConfig(
+            appKey: "pk_test_restore",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+        let sync = client.subscriptionManager.syncStore
+        client.subscriptionManager.syncStore = {}
+        defer { client.subscriptionManager.syncStore = sync }
+        // A user no other test, run in parallel, saved a subscription for.
+        await client.reset()
+        let iap = try XCTUnwrap(client.iapService)
+        iap.storeEntitlements = { [] }
+        let nothing = try await client.restorePurchases()
+        XCTAssertFalse(nothing.success)
+
+        let lifetime = earlier(newId())
+        iap.storeEntitlements = { [(transaction: lifetime, jws: "jws")] }
+        let found = try await client.restorePurchases()
+        XCTAssertTrue(found.success)
+        XCTAssertEqual(found.restoredProducts, [lifetime.productID])
+        await client.fullReset()
+    }
+
     func testAFinishThatHangsDoesNotLoseTheSale() async {
         StoreKitManager.shared.finishTimeoutMs = 50
         defer { StoreKitManager.shared.finishTimeoutMs = 10_000 }

@@ -53,6 +53,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 ### Corrigido
 
+- `restorePurchases()` só perguntava ao servidor: quem reinstalava o app e já assinava recebia
+  `success: false`. Agora valem também as compras ativas na App Store.
 - A medição da rede volta depois de `fullReset()` seguido de um novo `initialize()`.
 - Transação só é finalizada com o evento gravado em disco; o evento de transação não é
   descartado por erro 4xx/5xx nem expulso da fila.

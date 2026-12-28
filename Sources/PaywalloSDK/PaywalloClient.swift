@@ -14,7 +14,7 @@ public final class PaywalloClient {
     private var sessionTracking: SessionTracking?
     private var sessionLifecycle: SessionLifecycle?
     private var eventBatcher = EventBatcher()
-    private var subscriptionManager = SubscriptionManager()
+    private(set) var subscriptionManager = SubscriptionManager()
     var testMode: TestMode { subscriptionManager.testMode }
     private var subscriptionCache = SubscriptionCache()
     private var onboardingManager = OnboardingManager()
@@ -735,12 +735,11 @@ public final class PaywalloClient {
             return RestoreResult(success: !simulated.isEmpty, restoredProducts: simulated)
         }
         let status = try await subscriptionManager.restorePurchases()
-        let productId = status.subscription?.productId
-        let restoredProducts: [String] = productId.map { [$0] } ?? []
-        return RestoreResult(
-            success: status.hasActiveSubscription,
-            restoredProducts: restoredProducts
-        )
+        // The server may not know this user yet (reinstall, another device); the store does.
+        var products = await iapService?.restore(distinctId: nil).map { $0.productId } ?? []
+        let isOwnedInStore = !products.isEmpty
+        if let known = status.subscription?.productId, !products.contains(known) { products.append(known) }
+        return RestoreResult(success: isOwnedInStore || status.hasActiveSubscription, restoredProducts: products)
     }
 
     // MARK: - Onboarding

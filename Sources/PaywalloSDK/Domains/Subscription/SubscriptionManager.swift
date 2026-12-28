@@ -188,6 +188,13 @@ public final class SubscriptionManager: @unchecked Sendable {
         notifyListeners(status)
     }
 
+    /// Replaced in tests: the real one opens the Apple sign-in sheet.
+    var syncStore: @Sendable () async throws -> Void = {
+        #if canImport(StoreKit)
+        if #available(iOS 15.0, macOS 12.0, *) { try await AppStore.sync() }
+        #endif
+    }
+
     public func restorePurchases() async throws -> SubscriptionStatusResponse {
         guard config != nil else {
             throw SessionError(code: SessionErrorCode.notInitialized, message: "SubscriptionManager not initialized")
@@ -195,16 +202,12 @@ public final class SubscriptionManager: @unchecked Sendable {
 
         // Step 1: native StoreKit 2 sync — forces App Store to re-verify entitlements
         // and pushes any missing transactions to Transaction.currentEntitlements.
-        #if canImport(StoreKit)
-        if #available(iOS 15.0, macOS 12.0, *) {
-            do {
-                try await AppStore.sync()
-                log("AppStore.sync() completed")
-            } catch {
-                log("AppStore.sync() failed (non-fatal): \(error.localizedDescription)")
-            }
+        do {
+            try await syncStore()
+            log("AppStore.sync() completed")
+        } catch {
+            log("AppStore.sync() failed (non-fatal): \(error.localizedDescription)")
         }
-        #endif
 
         // Step 2: invalidate cache and refresh subscription status from server
         // (combines native restore result with server source-of-truth).
