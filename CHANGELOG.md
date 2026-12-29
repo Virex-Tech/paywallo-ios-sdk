@@ -53,6 +53,10 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 ### Corrigido
 
+- Quem deixou a assinatura vencer consegue assinar de novo. Com uma renovação antiga ainda
+  aberta, a App Store a devolvia no lugar da compra: o acesso era liberado sem cobrança. Agora
+  o SDK registra e finaliza essa renovação vencida, de quem quer que seja, e abre a folha. Quem
+  ainda tem direito, como no prazo extra de cobrança, continua entrando como restaurado.
 - Renovação que vencia com o app fechado saía como `canceled` e não contava como receita. Agora
   sai como `renewed`, com a data e o valor dela.
 - `restorePurchases()` só perguntava ao servidor: quem reinstalava o app e já assinava recebia

@@ -70,6 +70,30 @@ private final class Counter: @unchecked Sendable {
     }
 }
 
+/// What the store still has open.
+private final class OpenStore: @unchecked Sendable {
+    private let lock = NSLock()
+    private var open: [FakeTransaction]
+    private var ids: [UInt64] = []
+    init(_ open: [FakeTransaction]) { self.open = open }
+    var first: FakeTransaction? {
+        lock.lock()
+        defer { lock.unlock() }
+        return open.first
+    }
+    var closed: [UInt64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return ids
+    }
+    func close(_ id: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        open.removeAll { $0.id == id }
+        ids.append(id)
+    }
+}
+
 struct FakeTransaction: VerifiedTransaction {
     var id: UInt64 = 2
     var originalID: UInt64 = 2
@@ -810,6 +834,133 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(spy.sent.map { String($0.prefix { $0 != ":" }) }, [String(id)], line: line)
         XCTAssertEqual(finished.value - finishedBefore, 1, line: line)
         XCTAssertNil(ledger.intent(productId: "p", purchaseDate: Date()), line: line)
+    }
+
+    // MARK: - The sheet hands back an expired period
+
+    /// A weekly renewal that expired an hour ago.
+    private func lapsed(_ id: UInt64, token: UUID? = nil, isRenewal: Bool = true) -> FakeTransaction {
+        FakeTransaction(
+            id: id, originalID: isRenewal ? 2 : id, purchaseDate: Date().addingTimeInterval(-7 * 86_400 - hour),
+            appAccountToken: token, isRenewalReason: isRenewal, expirationDate: Date().addingTimeInterval(-hour)
+        )
+    }
+
+    /// The store: hands back what is still open, the newest first, and only then sells `sale`.
+    private func buyFromStore(
+        open transactions: [FakeTransaction], sale: FakeTransaction?, active: [FakeTransaction] = []
+    ) async -> (result: PurchaseResult, sheets: Int, closed: [UInt64]) {
+        let store = OpenStore(transactions)
+        let sheets = Counter()
+        service.productLookup = { _ in ["product"] }
+        service.storeEntitlements = { active.map { ($0, "jws") } }
+        service.storeSheet = { _, _ in
+            sheets.add()
+            guard var next = store.first ?? sale else { throw PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled) }
+            let id = next.id
+            next.onFinish = { store.close(id) }
+            return (next, "jws")
+        }
+        let result = await service.purchase(productId: "p", distinctId: "buyer", paywallId: "pw", variantId: "v")
+        return (result, sheets.value, store.closed)
+    }
+
+    /// Reinstalled, or another user: nothing here says who sold the renewals.
+    func testExpiredRenewalsStillOpenDoNotBlockANewPurchase() async {
+        for token in [nil, UUID()] {
+            setSpy()
+            let old = [newId(), newId(), newId()]
+            let new = newId()
+
+            let bought = await buyFromStore(
+                open: old.map { lapsed($0, token: token) }, sale: FakeTransaction(id: new, originalID: 2, isRenewalReason: false)
+            )
+
+            XCTAssertEqual(PaywallPurchaseStatus(bought.result), .purchased)
+            XCTAssertEqual(bought.result.purchase?.transactionId, String(new))
+            XCTAssertEqual(bought.sheets, 4)
+            XCTAssertEqual(bought.closed, old + [new])
+            XCTAssertEqual(spy.sent, (old.map { "\($0):renewed:buyer" } + ["\(new):completed:buyer"]).sorted())
+            XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
+        }
+    }
+
+    func testAnExpiredRenewalGivesNoAccessWhenTheSheetIsCancelled() async {
+        let old = newId()
+
+        let bought = await buyFromStore(open: [lapsed(old, token: UUID())], sale: nil)
+
+        XCTAssertEqual(PaywallPurchaseStatus(bought.result), .cancelled)
+        XCTAssertEqual(bought.closed, [old])
+        XCTAssertEqual(spy.sent, ["\(old):renewed:buyer"])
+    }
+
+    /// Bought on this Apple ID before, never finished, and expired since.
+    func testAnExpiredFirstPurchaseStillOpenDoesNotBlockANewOne() async {
+        service.isOpenInStore = { _ in true }
+        let old = newId()
+        let new = newId()
+
+        let bought = await buyFromStore(
+            open: [lapsed(old, token: UUID(), isRenewal: false)],
+            sale: FakeTransaction(id: new, originalID: old, isRenewalReason: false)
+        )
+
+        XCTAssertEqual(bought.result.purchase?.transactionId, String(new))
+        XCTAssertEqual(bought.closed, [old, new])
+    }
+
+    /// Billing grace period: past the date, but the store still gives access.
+    func testAnExpiredRenewalThatStillGivesAccessIsRestored() async {
+        let id = newId()
+        let renewal = lapsed(id, token: UUID())
+
+        let bought = await buyFromStore(open: [renewal], sale: nil, active: [renewal])
+
+        XCTAssertEqual(PaywallPurchaseStatus(bought.result), .restored)
+        XCTAssertEqual(bought.sheets, 1)
+        XCTAssertEqual(bought.closed, [])
+    }
+
+    /// Clock ahead of the store: what was just paid looks expired and must not be charged again.
+    func testANewPurchaseThatLooksExpiredIsNotAskedForAgain() async {
+        let id = newId()
+        let sale = FakeTransaction(
+            id: id, originalID: 2, isRenewalReason: false, expirationDate: Date().addingTimeInterval(-hour)
+        )
+
+        let bought = await buyFromStore(open: [], sale: sale)
+
+        XCTAssertEqual(PaywallPurchaseStatus(bought.result), .purchased)
+        XCTAssertEqual(bought.sheets, 1)
+        XCTAssertEqual(spy.sent, ["\(id):completed:buyer"])
+    }
+
+    /// The store does not answer what is active, or hands back the same period even closed.
+    func testWithoutProofTheAnswerOfTheStoreStands() async {
+        let id = newId()
+        service.storeTimeoutMs = 50
+        service.productLookup = { _ in ["product"] }
+        service.storeEntitlements = {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            return []
+        }
+        let sheets = Counter()
+        let old = lapsed(id, token: UUID())
+        service.storeSheet = { _, _ in
+            sheets.add()
+            return (old, "jws")
+        }
+
+        let silent = await service.purchase(productId: "p", distinctId: "buyer")
+        XCTAssertEqual(PaywallPurchaseStatus(silent), .restored)
+        XCTAssertEqual(sheets.value, 1)
+
+        service.storeEntitlements = { [] }
+        let stubborn = await service.purchase(productId: "p", distinctId: "buyer")
+        XCTAssertEqual(PaywallPurchaseStatus(stubborn), .restored)
+        XCTAssertEqual(sheets.value, 3)
+        XCTAssertEqual(spy.sent, ["\(id):renewed:buyer"])
     }
 
     // MARK: - The sheet hands back an earlier purchase

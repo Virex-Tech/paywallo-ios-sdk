@@ -80,6 +80,8 @@ public final class IAPService: @unchecked Sendable {
     private static let settleChecks = 100
     /// A new purchase is signed as it is made. Both dates are the store's.
     private static let newPurchaseSeconds: TimeInterval = 5 * 60
+    /// Past periods closed in one tap: a stop for a store that never runs out of them.
+    private static let maxLapsedPeriods = 100
     /// Longest wait for the product before the store sheet, and for the active purchases on a restore.
     var storeTimeoutMs = 10_000
     /// `StoreKit.Product`s, erased so the stored property needs no availability.
@@ -548,6 +550,25 @@ public final class IAPService: @unchecked Sendable {
         let product = storeProduct as? StoreKit.Product
         setPurchaseKind(token, isConsumable: product.map { $0.type == .consumable } ?? true)
 
+        // While a past period is still open the store hands it back instead of selling. Each one
+        // is closed and the sheet is asked for again; handed back twice, the store stands by it.
+        var closed = Set<String>()
+        while true {
+            let answer = await askSheet(
+                storeProduct, productId: productId, tappedBy: tappedBy, paywallId: paywallId, variantId: variantId
+            )
+            guard let lapsed = answer.lapsed, closed.count < Self.maxLapsedPeriods,
+                  closed.insert(lapsed).inserted else { return answer.result }
+            log("the store handed back \(lapsed), already expired: asking for the sheet again")
+        }
+    }
+
+    /// One answer of the sheet. `lapsed`: the id of a past period it handed back, now closed.
+    @available(iOS 15.0, macOS 12.0, *)
+    private func askSheet(
+        _ storeProduct: Any, productId: String, tappedBy: String?, paywallId: String?, variantId: String?
+    ) async -> (result: PurchaseResult, lapsed: String?) {
+        let product = storeProduct as? StoreKit.Product
         // Written before the sheet opens: if the app dies before the result comes back, the
         // redelivered transaction is still recognised as this new sale.
         let before = ledger.beforeSheet(productId)
@@ -560,7 +581,7 @@ public final class IAPService: @unchecked Sendable {
                 PurchaseErrorCode.purchaseFailed, message: "The purchase could not be saved on the device."
             )
             transactionEmitter?.emitTransactionFailed(productId: productId, error: "intent_not_saved", paywallId: paywallId)
-            return PurchaseResult(success: false, error: error)
+            return (PurchaseResult(success: false, error: error), nil)
         }
 
         // Perform StoreKit purchase
@@ -572,15 +593,15 @@ public final class IAPService: @unchecked Sendable {
                 ledger.markFailed(productId, attempt)
                 let error = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: "No transaction returned.")
                 transactionEmitter?.emitTransactionFailed(productId: productId, error: "no_transaction_returned", paywallId: paywallId)
-                return PurchaseResult(success: false, error: error)
+                return (PurchaseResult(success: false, error: error), nil)
             }
             transaction = verified
             jwsRepresentation = outcome.jws
         } catch let purchaseError as PurchaseError {
-            return failed(purchaseError, productId: productId, paywallId: paywallId, attempt: attempt)
+            return (failed(purchaseError, productId: productId, paywallId: paywallId, attempt: attempt), nil)
         } catch {
             let err = PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed, message: error.localizedDescription)
-            return failed(err, productId: productId, paywallId: paywallId, attempt: attempt)
+            return (failed(err, productId: productId, paywallId: paywallId, attempt: attempt), nil)
         }
 
         let purchase = Purchase(
@@ -608,12 +629,38 @@ public final class IAPService: @unchecked Sendable {
             let error = PurchaseErrorFactory.create(
                 PurchaseErrorCode.purchaseFailed, message: "The store returned a purchase already delivered; try again."
             )
-            return failed(error, productId: productId, paywallId: paywallId, attempt: attempt)
+            return (failed(error, productId: productId, paywallId: paywallId, attempt: attempt), nil)
         }
 
         var result = PurchaseResult(success: true, purchase: purchase)
         result.restored = !isNewSale
-        return result
+        guard await isLapsed(transaction, before: before) else { return (result, nil) }
+        // Recorded before it is finished, whoever sold it: open, it blocks every new purchase.
+        guard transaction.ownershipType != .purchased || ledger.wasEmitted(sale.transactionId) else {
+            let error = PurchaseErrorFactory.create(
+                PurchaseErrorCode.purchaseFailed, message: "The store returned an expired period; try again."
+            )
+            return (failed(error, productId: productId, paywallId: paywallId, attempt: attempt), nil)
+        }
+        await StoreKitManager.shared.finishOnce(transaction)
+        return (result, sale.transactionId)
+    }
+
+    /// A period surely from before this tap, expired and giving no access. By the expiry alone it
+    /// could be someone in the billing grace period, or a wrong device clock: the store decides.
+    @available(iOS 15.0, macOS 12.0, *)
+    private func isLapsed(_ transaction: any VerifiedTransaction, before: PurchaseLedger.BeforeSheet) async -> Bool {
+        guard !transaction.isConsumable, let expiresAt = transaction.expirationDate, expiresAt < Date(),
+              transaction.isRenewal || before.recorded.contains(String(transaction.id))
+              || transaction.signedDate.timeIntervalSince(transaction.purchaseDate) > Self.newPurchaseSeconds
+        else { return false }
+        let active = DeadlineBox<[(transaction: Any, jws: String)]>()
+        let read = storeEntitlements
+        await withDeadline(timeoutMs: storeTimeoutMs) { active.value = await read() }
+        guard let entitlements = active.value else { return false }
+        return !entitlements.contains {
+            ($0.transaction as? any VerifiedTransaction)?.originalID == transaction.originalID
+        }
     }
 
     /// Records what the sheet returned. `false` when it is not a new sale: who already has the
