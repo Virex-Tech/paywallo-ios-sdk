@@ -9,6 +9,16 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
+## [2.11.2] - 2026-12-29
+
+### Corrigido
+
+- **Revisor da Apple contado como usuário de produção**: o SDK não lia o ambiente do aparelho — sem `config.environment` e com `debug` desligado, tudo saía como produção, inclusive a compra feita na revisão do app. Agora, nesse caso, sai como sandbox quando o app tem `embedded.mobileprovision` (Xcode, ad hoc, enterprise), recibo `sandboxReceipt` (TestFlight) ou o `AppTransaction` verificado pela Apple diz sandbox (revisão; só iOS 16+). No macOS nada muda. Erro, resposta não verificada ou demora acima de 1 s continuam como produção.
+
+### Precisa agir?
+
+**Não** — sem mudança de API. Atualize o pacote e gere um build novo. Builds de Xcode, ad hoc, enterprise e TestFlight passam a aparecer como sandbox, como no SDK React Native, e o `initialize` pode esperar até 1 s pela resposta da Apple. Quem fixa `environment` no `PaywalloInitConfig` continua enviando o valor fixado.
+
 ## [2.11.1] - 2026-12-22
 
 ### Alterado
