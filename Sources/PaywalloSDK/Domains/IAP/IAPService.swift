@@ -790,7 +790,7 @@ public final class IAPService: @unchecked Sendable {
                 return false
             }
             ledger.markEmitted(key)
-            onSaleSettled?(undoes == nil)
+            onSaleSettled?(undoes == nil && !sale.isLapsed)
             break
         }
         guard ledger.wasEmitted(key) else { return false }

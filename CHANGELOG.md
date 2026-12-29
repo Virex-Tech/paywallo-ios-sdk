@@ -53,6 +53,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 ### Corrigido
 
+- Renovação que vencia com o app fechado saía como `canceled` e não contava como receita. Agora
+  sai como `renewed`, com a data e o valor dela.
 - `restorePurchases()` só perguntava ao servidor: quem reinstalava o app e já assinava recebia
   `success: false`. Agora valem também as compras ativas na App Store.
 - Paywalls v2: o aquecimento do renderizador para quando um paywall abre; numa rede lenta os dois

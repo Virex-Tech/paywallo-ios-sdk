@@ -84,6 +84,9 @@ struct FakeTransaction: VerifiedTransaction {
     var appliedOfferType: StoreKit.Transaction.OfferType?
     var offerPaymentMode: String?
     var currencyIdentifier: String? = "BRL"
+    var revocationDate: Date?
+    var expirationDate: Date?
+    var isUpgraded = false
     var onFinish: @Sendable () async -> Void = {}
     func finish() async { await onFinish() }
 }
@@ -240,6 +243,86 @@ final class SaleRulesTests: XCTestCase {
         await service.process(delivery("renew", isPurchase: false, daysAgo: 1))
 
         XCTAssertEqual(spy.sent, expected)
+    }
+
+    // MARK: - A renewal that expired with the app closed
+
+    /// Weekly renewal paid 10 days ago and delivered only now, already expired. An id is
+    /// finished once per process: tests that count it do not share one.
+    private func expiredRenewal(_ id: UInt64 = 7001) -> FakeTransaction {
+        let finished = finished
+        return FakeTransaction(
+            id: id,
+            purchaseDate: Date().addingTimeInterval(-10 * 86_400),
+            isRenewalReason: true,
+            expirationDate: Date().addingTimeInterval(-3 * 86_400),
+            onFinish: { finished.add() }
+        )
+    }
+
+    private func deliver(_ transaction: FakeTransaction) async {
+        await service.process(service.incoming(transaction, type: transaction.updateType()))
+    }
+
+    func testARenewalThatExpiredWithTheAppClosedIsRecordedAndFinished() async {
+        ledger.markSold(subscription: "2")
+
+        await deliver(expiredRenewal(7101))
+        await deliver(expiredRenewal(7102))
+        await deliver(expiredRenewal(7101))
+
+        XCTAssertEqual(spy.sent, ["7101:renewed:current", "7102:renewed:current"])
+        XCTAssertEqual(spy.last?["amount"]?.value as? Double, 9.9)
+        XCTAssertEqual(spy.last?["currency"]?.value as? String, "BRL")
+        XCTAssertEqual(finished.value, 2)
+    }
+
+    func testAnExpiredRenewalIsNotFinishedBeforeItIsRecorded() async {
+        ledger.markSold(subscription: "2")
+        spy.accepts = false
+
+        await deliver(expiredRenewal())
+        XCTAssertEqual(finished.value, 0)
+
+        spy.accepts = true
+        await deliver(expiredRenewal())
+        XCTAssertEqual(spy.sent, ["7001:renewed:current"])
+        XCTAssertEqual(finished.value, 1)
+    }
+
+    func testAnExpiredRenewalOfASubscriptionSoldElsewhereStaysOpen() async {
+        await deliver(expiredRenewal(7201))
+
+        XCTAssertEqual(spy.sent, ["7201:renewed:current"])
+        XCTAssertEqual(finished.value, 0)
+    }
+
+    /// A sale makes "inactive" answers untrusted for a while; one already over must not.
+    func testAnExpiredRenewalDoesNotHoldBackTheEndOfTheSubscription() async {
+        var settled: [Bool] = []
+        service.onSaleSettled = { settled.append($0) }
+        var current = expiredRenewal(7302)
+        current.expirationDate = Date().addingTimeInterval(86_400)
+
+        await deliver(expiredRenewal(7301))
+        await deliver(current)
+
+        XCTAssertEqual(settled, [false, true])
+    }
+
+    func testOnlyTheRenewalIsStillASaleAfterItExpired() {
+        var transaction = expiredRenewal()
+        transaction.isRenewalReason = nil
+        XCTAssertEqual(transaction.updateType(), .renewed, "the store does not say, but it was paid")
+        transaction.isRenewalReason = false
+        XCTAssertEqual(transaction.updateType(), .canceled, "resubscription")
+        transaction = expiredRenewal(2)
+        XCTAssertEqual(transaction.updateType(), .canceled, "first purchase")
+        transaction = expiredRenewal()
+        transaction.isUpgraded = true
+        XCTAssertEqual(transaction.updateType(), .canceled, "replaced by an upgrade")
+        transaction.revocationDate = Date()
+        XCTAssertEqual(transaction.updateType(), .refunded)
     }
 
     func testOnePurchaseAnswersOnlyOneTransaction() async {

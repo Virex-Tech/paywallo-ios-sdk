@@ -29,6 +29,8 @@ struct SaleFacts: Equatable {
     var variantId: String?
     /// Bought under the account token of nobody known on this device, or of another SDK.
     var isOtherAccount = false
+    /// The period it paid for is over: it counts as money, not as access.
+    var isLapsed = false
 
     /// What was charged. The catalog only fills what the transaction does not carry.
     static func charge(
@@ -85,6 +87,7 @@ struct SaleFacts: Equatable {
         priceFromStore = charged.fromStore
         fullPrice = regular
         timestamp = transaction.purchaseDate.timeIntervalSince1970 * 1000
+        isLapsed = transaction.expirationDate.map { $0 < Date() } ?? false
     }
     #endif
 

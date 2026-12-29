@@ -23,6 +23,9 @@ protocol VerifiedTransaction: Sendable {
     /// `rawValue` of the applied offer's `Transaction.Offer.PaymentMode` (iOS 17.2+).
     var offerPaymentMode: String? { get }
     var currencyIdentifier: String? { get }
+    var revocationDate: Date? { get }
+    var expirationDate: Date? { get }
+    var isUpgraded: Bool { get }
     func finish() async
 }
 
@@ -34,6 +37,15 @@ extension VerifiedTransaction {
     var isUnexplained: Bool { originalID != id && isRenewalReason == nil }
     /// Surely a renewal. For what the sheet returns, which in doubt is a sale.
     var isRenewal: Bool { originalID != id && isRenewalReason == true }
+
+    /// A renewal that expired before the app opened again was paid all the same: it is only
+    /// "canceled" when the store took it back or an upgrade replaced it.
+    func updateType(now: Date = Date()) -> TransactionUpdateType {
+        if revocationDate != nil { return .refunded }
+        if isUpgraded { return .canceled }
+        if isPurchase, let expirationDate, expirationDate < now { return .canceled }
+        return .renewed
+    }
 }
 
 @available(iOS 15.0, macOS 12.0, *)

@@ -228,26 +228,10 @@ public final class StoreKitManager: @unchecked Sendable {
     // MARK: - Normalize Transaction Update
 
     func normalizeTransactionUpdate(_ transaction: StoreKit.Transaction) -> TransactionUpdate? {
-        let updateType: TransactionUpdateType
-
-        if transaction.revocationDate != nil {
-            // Transaction was revoked/refunded
-            updateType = .refunded
-        } else if let expirationDate = transaction.expirationDate, expirationDate < Date() {
-            // Subscription expired / canceled
-            updateType = .canceled
-        } else if transaction.isUpgraded {
-            // Upgraded = effectively canceled old sub
-            updateType = .canceled
-        } else {
-            // New purchase or renewal
-            updateType = .renewed
-        }
-
-        return TransactionUpdate(
+        TransactionUpdate(
             transactionId: String(transaction.id),
             productId: transaction.productID,
-            updateType: updateType,
+            updateType: transaction.updateType(),
             transactionDate: transaction.purchaseDate,
             transaction: transaction
         )
