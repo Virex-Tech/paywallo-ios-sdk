@@ -53,6 +53,70 @@ private func makeBatcher(_ recorder: PostRecorder, distinctId: String = "user_1"
 
 final class EventBatcherTests: XCTestCase {
 
+    // MARK: - The user changes with events still queued
+
+    private final class CurrentUser { var id = "ana" }
+
+    private func makeSharedBatcher(_ recorder: PostRecorder, _ user: CurrentUser) -> EventBatcher {
+        let batcher = EventBatcher()
+        batcher.initialize(
+            post: recorder.makePostFn(),
+            contextProvider: {
+                var context = IngestContext()
+                context.distinctId = user.id
+                return context
+            },
+            distinctIdProvider: { user.id }
+        )
+        return batcher
+    }
+
+    private func sent(_ recorder: PostRecorder) throws -> [String: [String]] {
+        var byUser: [String: [String]] = [:]
+        for index in recorder.calls.indices {
+            let envelope = try recorder.envelope(at: index)
+            let user = try XCTUnwrap((envelope["context"] as? [String: Any])?["distinct_id"] as? String)
+            XCTAssertNil(byUser[user], "one envelope per owner")
+            byUser[user] = (envelope["events"] as? [[String: Any]])?.compactMap {
+                ($0["payload"] as? [String: Any])?["event_name"] as? String
+            }
+        }
+        return byUser
+    }
+
+    func testEachEventGoesOutUnderWhoeverMadeIt() async throws {
+        let recorder = PostRecorder(), user = CurrentUser()
+        let batcher = makeSharedBatcher(recorder, user)
+        await batcher.track(name: "a1", properties: [:])
+        await batcher.track(name: "a2", properties: [:])
+        user.id = "bia"
+        await batcher.track(name: "b1", properties: [:])
+        await batcher.flush()
+        XCTAssertEqual(try sent(recorder), ["ana": ["a1", "a2"], "bia": ["b1"]])
+    }
+
+    func testEnqueueReadsTheUserBeforeItsTaskRuns() async throws {
+        let recorder = PostRecorder(), user = CurrentUser()
+        let batcher = makeSharedBatcher(recorder, user)
+        batcher.enqueue(name: "transaction", properties: [:], priority: .critical)
+        user.id = "bia"
+        for _ in 0..<200 where recorder.calls.isEmpty { try await Task.sleep(nanoseconds: 5_000_000) }
+        let context = try recorder.envelope(at: 0)["context"] as? [String: Any]
+        XCTAssertEqual(context?["distinct_id"] as? String, "ana")
+    }
+
+    func testWhoErasedTheirDataDoesNotComeBack() async throws {
+        let recorder = PostRecorder(), user = CurrentUser()
+        let batcher = makeSharedBatcher(recorder, user)
+        await batcher.track(name: "a1", properties: [:])
+        batcher.forget("ana")
+        await batcher.track(name: "a2", properties: [:])
+        user.id = "bia"
+        await batcher.track(name: "b1", properties: [:])
+        await batcher.flush()
+        XCTAssertEqual(try sent(recorder), ["bia": ["b1"]])
+    }
+
     // MARK: - Critical posts directly and is awaited
 
     func testCritical_postsImmediately_andTrackAwaitsIt() async {

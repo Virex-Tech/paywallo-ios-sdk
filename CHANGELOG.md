@@ -53,6 +53,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
 ### Corrigido
 
+- Evento logo antes de `reset()` saía no nome do usuário seguinte. Agora fica com quem o gerou.
+  Com `deleteUserData()`, o que ainda não saiu de quem apagou os dados é descartado.
 - Quem deixou a assinatura vencer consegue assinar de novo. Com uma renovação antiga ainda
   aberta, a App Store a devolvia no lugar da compra: o acesso era liberado sem cobrança. Agora
   o SDK registra e finaliza essa renovação vencida, de quem quer que seja, e abre a folha. Quem

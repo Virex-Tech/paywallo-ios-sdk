@@ -51,13 +51,16 @@ public struct BatchEvent {
     public var properties: [String: AnyCodable]
     public let timestamp: TimeInterval
     public let priority: EventPriority
+    /// Whose event it is, even if the user changes before it is sent. Empty: whoever is current.
+    public let distinctId: String
 
-    public init(name: String, family: EventFamily, properties: [String: AnyCodable] = [:], timestamp: TimeInterval = Date().timeIntervalSince1970 * 1000, priority: EventPriority = .normal) {
+    public init(name: String, family: EventFamily, properties: [String: AnyCodable] = [:], timestamp: TimeInterval = Date().timeIntervalSince1970 * 1000, priority: EventPriority = .normal, distinctId: String = "") {
         self.name = name
         self.family = family
         self.properties = properties
         self.timestamp = timestamp
         self.priority = priority
+        self.distinctId = distinctId
     }
 }
 
@@ -86,6 +89,7 @@ open class EventBatcher: EventBatcherProtocol {
     private var observer: EventObserver?
     private var debug = false
     private var disposed = false
+    private var forgotten: String?
 
     private let batchMaxSize = PaywalloConstants.batchMaxSize  // 25
     private let flushIntervalMs = PaywalloConstants.batchFlushMs  // 10000
@@ -177,6 +181,18 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) async {
+        await deliver(name: name, properties: properties, priority: priority, timestamp: timestamp, owner: currentUser())
+    }
+
+    private func currentUser() -> String { distinctIdProvider?() ?? "" }
+
+    private func deliver(
+        name: String,
+        properties: [String: AnyCodable],
+        priority: EventPriority,
+        timestamp: TimeInterval?,
+        owner: String
+    ) async {
         guard !isDisposed() else { return }
 
         // V2 taxonomy: drop deprecated events at the source so no junk reaches the server.
@@ -209,7 +225,8 @@ open class EventBatcher: EventBatcherProtocol {
             family: EventFamilies.detectFamily(name),
             properties: props,
             timestamp: timestamp ?? Date().timeIntervalSince1970 * 1000,
-            priority: priority
+            priority: priority,
+            distinctId: owner
         )
 
         if priority == .critical {
@@ -234,8 +251,11 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) {
+        // Read here: by the time the task runs, a `reset()` may already have changed the user.
+        let owner = currentUser()
+        let timestamp = timestamp ?? Date().timeIntervalSince1970 * 1000
         Task { [weak self] in
-            await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
+            await self?.deliver(name: name, properties: properties, priority: priority, timestamp: timestamp, owner: owner)
         }
     }
 
@@ -250,8 +270,24 @@ open class EventBatcher: EventBatcherProtocol {
 
     private func flushNormal() async {
         let events = drainBuffer()
-        guard !events.isEmpty else { return }
-        await postBatch(events, label: "event_batch:\(events.count)", priority: .normal)
+        // An envelope has a single user: after a change of user, one goes out per owner.
+        var owners: [String] = []
+        for event in events where !owners.contains(event.distinctId) { owners.append(event.distinctId) }
+        for owner in owners {
+            let owned = events.filter { $0.distinctId == owner }
+            await postBatch(owned, label: "event_batch:\(owned.count)", priority: .normal)
+        }
+    }
+
+    /// `owner` erased their data: what is theirs and has not left yet, or arrives later, is
+    /// dropped. Sent, it would recreate the user on the server. Critical events (sales) are
+    /// never held here.
+    func forget(_ owner: String) {
+        guard !owner.isEmpty else { return }
+        lock.lock()
+        defer { lock.unlock() }
+        forgotten = owner
+        normalQueue.removeAll { $0.distinctId == owner }
     }
 
     private func scheduleFlush() {
@@ -279,7 +315,7 @@ open class EventBatcher: EventBatcherProtocol {
     private func buffer(_ event: BatchEvent) -> Bool {
         lock.lock()
         defer { lock.unlock() }
-        normalQueue.append(event)
+        if event.distinctId.isEmpty || event.distinctId != forgotten { normalQueue.append(event) }
         return normalQueue.count >= batchMaxSize
     }
 
@@ -313,15 +349,16 @@ open class EventBatcher: EventBatcherProtocol {
     private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority) async {
         guard let post = post else { return }
 
-        let context = contextProvider?() ?? IngestContext()
-        let fallbackDistinctId = distinctIdProvider?() ?? ""
+        var context = contextProvider?() ?? IngestContext()
+        if let owner = events.first?.distinctId, !owner.isEmpty { context.distinctId = owner }
+        let fallbackDistinctId = currentUser()
         let inputs = events.map { event in
             EventInput(
                 family: event.family,
                 name: event.name,
                 payload: event.properties,
                 timestamp: event.timestamp,
-                distinctId: fallbackDistinctId
+                distinctId: event.distinctId.isEmpty ? fallbackDistinctId : event.distinctId
             )
         }
 

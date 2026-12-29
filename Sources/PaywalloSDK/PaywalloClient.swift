@@ -631,6 +631,7 @@ public final class PaywalloClient {
         // Before the wipe, which takes a while: a sale arriving meanwhile must not use the old name.
         PurchaseLedger.shared.forgetBuyer(distinctId)
         await identityManager.deleteUserData()
+        eventBatcher.forget(distinctId)
         // The cached status of the erased user goes with it.
         subscriptionManager.setUserId(identityManager.getDistinctId())
         iapService?.abandonPurchase()
