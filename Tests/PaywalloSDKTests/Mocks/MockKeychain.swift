@@ -54,7 +54,7 @@ extension MockKeychain: KeychainBackend {
         return "\(service)|\(account)|\(query[kSecAttrSynchronizable as String] != nil)"
     }
 
-    func copyMatching(_ query: [String: Any], _ item: inout CFTypeRef?) -> OSStatus {
+    public func copyMatching(_ query: [String: Any], _ item: inout CFTypeRef?) -> OSStatus {
         lock.lock()
         defer { lock.unlock() }
         guard let data = get(forKey: slot(query)) else { return errSecItemNotFound }
@@ -62,7 +62,7 @@ extension MockKeychain: KeychainBackend {
         return errSecSuccess
     }
 
-    func add(_ attributes: [String: Any]) -> OSStatus {
+    public func add(_ attributes: [String: Any]) -> OSStatus {
         lock.lock()
         defer { lock.unlock() }
         let key = slot(attributes)
@@ -71,7 +71,7 @@ extension MockKeychain: KeychainBackend {
         return errSecSuccess
     }
 
-    func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
+    public func update(_ query: [String: Any], _ attributes: [String: Any]) -> OSStatus {
         lock.lock()
         defer { lock.unlock() }
         let key = slot(query)
@@ -80,7 +80,7 @@ extension MockKeychain: KeychainBackend {
         return errSecSuccess
     }
 
-    func delete(_ query: [String: Any]) -> OSStatus {
+    public func delete(_ query: [String: Any]) -> OSStatus {
         lock.lock()
         defer { lock.unlock() }
         let key = slot(query)

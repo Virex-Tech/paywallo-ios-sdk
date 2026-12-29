@@ -17,7 +17,7 @@ final class KeychainGuardTests: XCTestCase {
 
     func testEveryStorageRunsOnTheMock() async {
         paywallo_test_keychain_guard_anchor()
-        XCTAssertTrue(NativeStorage.keychain is MockKeychain)
+        guard NativeStorage.keychain is MockKeychain else { return XCTFail("the mock Keychain is not installed") }
 
         let stored = await NativeStorage.shared.secureSet("guard-probe", value: "1")
         let read = await NativeStorage.shared.secureGet("guard-probe")
