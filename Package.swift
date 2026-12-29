@@ -18,9 +18,14 @@ let package = Package(
             name: "PaywalloSDK",
             path: "Sources/PaywalloSDK"
         ),
+        // Test-only: swaps the Keychain for a mock before any test runs.
+        .target(
+            name: "PaywalloTestKeychainGuard",
+            path: "Tests/KeychainGuard"
+        ),
         .testTarget(
             name: "PaywalloSDKTests",
-            dependencies: ["PaywalloSDK"],
+            dependencies: ["PaywalloSDK", "PaywalloTestKeychainGuard"],
             path: "Tests/PaywalloSDKTests"
         )
     ]

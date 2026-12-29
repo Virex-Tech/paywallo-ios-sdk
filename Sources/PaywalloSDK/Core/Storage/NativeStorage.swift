@@ -7,6 +7,8 @@ import Security
 public class NativeStorage: @unchecked Sendable {
     public static let shared = NativeStorage()
 
+    static var keychain: KeychainBackend = SystemKeychain()
+
     private let service: String
     private let keychainQueue = DispatchQueue(label: "com.paywallo.sdk.keychain", qos: .userInitiated)
     private let defaults: UserDefaults
@@ -30,7 +32,7 @@ public class NativeStorage: @unchecked Sendable {
                 ]
 
                 var item: CFTypeRef?
-                let status = SecItemCopyMatching(query as CFDictionary, &item)
+                let status = NativeStorage.keychain.copyMatching(query, &item)
 
                 if status == errSecSuccess,
                    let data = item as? Data,
@@ -61,13 +63,13 @@ public class NativeStorage: @unchecked Sendable {
                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
                 ]
 
-                let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+                let updateStatus = NativeStorage.keychain.update(query, attributes)
 
                 if updateStatus == errSecItemNotFound {
                     var addQuery = query
                     addQuery[kSecValueData as String] = data
                     addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-                    let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+                    let addStatus = NativeStorage.keychain.add(addQuery)
                     continuation.resume(returning: addStatus == errSecSuccess)
                 } else {
                     continuation.resume(returning: updateStatus == errSecSuccess)
@@ -85,7 +87,7 @@ public class NativeStorage: @unchecked Sendable {
                     kSecAttrService as String: self.service,
                     kSecAttrAccount as String: key,
                 ]
-                SecItemDelete(query as CFDictionary)
+                _ = NativeStorage.keychain.delete(query)
                 continuation.resume(returning: true)
             }
         }
@@ -106,7 +108,7 @@ public class NativeStorage: @unchecked Sendable {
                 query[kSecMatchLimit as String] = kSecMatchLimitOne
 
                 var item: CFTypeRef?
-                let status = SecItemCopyMatching(query as CFDictionary, &item)
+                let status = NativeStorage.keychain.copyMatching(query, &item)
 
                 if status == errSecSuccess,
                    let data = item as? Data,
@@ -132,13 +134,13 @@ public class NativeStorage: @unchecked Sendable {
                     kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
                 ]
 
-                let updateStatus = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
+                let updateStatus = NativeStorage.keychain.update(query, attributes)
 
                 if updateStatus == errSecItemNotFound {
                     var addQuery = query
                     addQuery[kSecValueData as String] = data
                     addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
-                    let addStatus = SecItemAdd(addQuery as CFDictionary, nil)
+                    let addStatus = NativeStorage.keychain.add(addQuery)
                     continuation.resume(returning: addStatus == errSecSuccess)
                 } else {
                     continuation.resume(returning: updateStatus == errSecSuccess)
@@ -151,7 +153,7 @@ public class NativeStorage: @unchecked Sendable {
     public func secureRemoveSynced(_ key: String) async -> Bool {
         await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             keychainQueue.async {
-                SecItemDelete(self.syncedQuery(key) as CFDictionary)
+                _ = NativeStorage.keychain.delete(self.syncedQuery(key))
                 continuation.resume(returning: true)
             }
         }
@@ -181,7 +183,7 @@ public class NativeStorage: @unchecked Sendable {
                 ]
 
                 var item: CFTypeRef?
-                let status = SecItemCopyMatching(query as CFDictionary, &item)
+                let status = NativeStorage.keychain.copyMatching(query, &item)
 
                 if status == errSecSuccess,
                    let data = item as? Data,
