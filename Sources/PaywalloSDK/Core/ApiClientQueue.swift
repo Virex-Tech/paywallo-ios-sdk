@@ -109,9 +109,34 @@ final class RetryCircuitBreaker {
     }
 }
 
+/// `deleteUserData()` ends every send of that person that has not left yet. Whoever holds a request
+/// across a wait (a pause between attempts, a task still to start) reads `count` when it is asked to
+/// send, and gives up if it moved. The item missing from `PendingRetry` proves nothing: the cap of
+/// 50 also takes out requests in flight.
+enum UserDataErasure {
+    /// The request that tells the server. The erase it announces neither stops nor discards it.
+    static let path = "/sdk/identity/delete"
+
+    private static let lock = NSLock()
+    private static var erasures = 0
+
+    static var count: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return erasures
+    }
+
+    static func begin() {
+        lock.lock()
+        defer { lock.unlock() }
+        erasures += 1
+    }
+}
+
 private enum PolicyOutcome {
     case response(HttpResponse<Data>)
     case failure(Error)
+    case erased
 }
 
 /// The `HttpClient` resolves (does not throw) on HTTP error statuses, so `ok == false` is a
@@ -142,11 +167,14 @@ private func runWithRetryPolicy(
     url: String,
     payload: Data,
     label: String,
-    isCritical: Bool
+    isCritical: Bool,
+    erasures: Int
 ) async -> PolicyOutcome {
     let breaker = RetryCircuitBreaker.shared
 
     for attempt in 1...PaywalloConstants.retryMaxAttempts {
+        if url != UserDataErasure.path, UserDataErasure.count != erasures { return .erased }
+
         // The breaker OBSERVES every request (so it opens correctly even on
         // critical-dominated traffic) but only BLOCKS the non-critical ones: a critical
         // request has the durable PendingRetry behind it, so blocking it here would only
@@ -204,6 +232,7 @@ public func postWithQueue(
     priority: EventPriority = .normal
 ) async {
     let isCritical = priority == .critical
+    let erasures = UserDataErasure.count
     let headers = ["X-App-Key": deps.getAppKey()]
     var reservationId: String?
     if isCritical {
@@ -212,9 +241,13 @@ public func postWithQueue(
         reservationId = await PendingRetry.shared.reserve(url: url, body: payload, headers: headers)
     }
 
-    let outcome = await runWithRetryPolicy(deps: deps, url: url, payload: payload, label: label, isCritical: isCritical)
+    let outcome = await runWithRetryPolicy(deps: deps, url: url, payload: payload, label: label, isCritical: isCritical, erasures: erasures)
 
     switch outcome {
+    case .erased:
+        // The reservation may have reached the disk after the erase emptied it.
+        if let reservationId = reservationId { await PendingRetry.shared.remove(reservationId) }
+
     case .response(let response):
         if isSuccess(response) {
             if let reservationId = reservationId { await PendingRetry.shared.remove(reservationId) }

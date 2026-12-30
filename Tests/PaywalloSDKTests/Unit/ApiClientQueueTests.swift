@@ -391,4 +391,74 @@ final class ApiClientQueueTests: XCTestCase {
 
         XCTAssertEqual(seen, [payload], "a camada de política não pode reembrulhar o body")
     }
+
+    // MARK: - deleteUserData()
+
+    func testEraseDuringThePause_stopsTheNextAttemptOfBothPriorities() async {
+        await clearPendingRetry()
+        RetryTiming.sleep = { _ in UserDataErasure.begin() }
+        for priority in [EventPriority.critical, .normal] {
+            var posts = 0, errors = 0
+            let deps = makeDeps(onError: { _ in errors += 1 }) { _, _, _ in posts += 1; return self.response(503) }
+
+            await postWithQueue(deps: deps, url: "/sdk/ingest/batch", payload: Data("{}".utf8), label: "sale", priority: priority)
+
+            XCTAssertEqual(posts, 1, "\(priority)")
+            XCTAssertEqual(errors, 0, "an erase is not a delivery failure")
+        }
+        let size = await PendingRetry.shared.size()
+        XCTAssertEqual(size, 0)
+    }
+
+    /// The erase came between `track()` and the reservation: nothing leaves, now or at the next launch.
+    func testEraseBeforeTheReservation_leavesNothingOnDisk() async {
+        await clearPendingRetry()
+        var posts = 0
+        let deps = QueueDeps(
+            getAppKey: { UserDataErasure.begin(); return "pk_test" },
+            isDebug: { false },
+            post: { _, _, _ in posts += 1; return self.response(200) }
+        )
+
+        await postWithQueue(deps: deps, url: "/sdk/ingest/batch", payload: Data("{}".utf8), label: "sale", priority: .critical)
+
+        let size = await PendingRetry.shared.size()
+        XCTAssertEqual(posts, 0)
+        XCTAssertEqual(size, 0)
+    }
+
+    func testEraseRequest_keepsTryingAfterASecondErase() async {
+        await clearPendingRetry()
+        RetryTiming.sleep = { _ in
+            UserDataErasure.begin()
+            await PendingRetry.shared.clear()
+        }
+        var posts = 0
+        let deps = makeDeps { _, _, _ in posts += 1; return self.response(posts == 1 ? 503 : 200) }
+
+        await postWithQueue(deps: deps, url: UserDataErasure.path, payload: Data("{}".utf8), label: "erase", priority: .critical)
+
+        let size = await PendingRetry.shared.size()
+        XCTAssertEqual(posts, 2)
+        XCTAssertEqual(size, 0)
+    }
+
+    /// Nobody asked for an erase: a sale that the cap of 50 took off the disk still has its second attempt.
+    func testAFullQueue_doesNotStopWhatIsOnItsWay() async {
+        await clearPendingRetry()
+        RetryTiming.sleep = { _ in
+            for _ in 0..<PaywalloConstants.pendingRetryMaxItems {
+                await PendingRetry.shared.reserve(url: "/x", body: Data(), headers: [:])
+            }
+        }
+        var posts = 0
+        let deps = makeDeps { _, _, _ in posts += 1; return self.response(posts == 1 ? 503 : 200) }
+
+        await postWithQueue(deps: deps, url: "/sdk/ingest/batch", payload: Data("sale".utf8), label: "sale", priority: .critical)
+
+        let bodies = await PendingRetry.shared.snapshot().map(\.body)
+        XCTAssertEqual(posts, 2)
+        XCTAssertFalse(bodies.contains(Data("sale".utf8)))
+        await clearPendingRetry()
+    }
 }

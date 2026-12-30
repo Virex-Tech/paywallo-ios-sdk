@@ -619,20 +619,24 @@ public final class PaywalloClient {
         await identityManager.updateProperties(properties)
     }
 
-    /// LGPD/GDPR erase. Signals the server, then wipes local PII and any pending retries
-    /// (they can carry PII) and issues a fresh anonymous id **immediately** — a running app
-    /// must never be left tracking with a nil distinctId. `deviceId` is deliberately kept:
-    /// it feeds install idempotency, so clearing it would let the device re-register as new.
+    /// LGPD/GDPR erase. Stops every send still to come, signals the server, wipes local PII and
+    /// any pending retries (they can carry PII) and issues a fresh anonymous id **immediately** —
+    /// a running app must never be left tracking with a nil distinctId, and what the next person
+    /// buys while the server takes its time to answer is not part of the erase. `deviceId` is
+    /// deliberately kept: it feeds install idempotency, so clearing it would let the device
+    /// re-register as new.
     public func deleteUserData() async {
         let distinctId = identityManager.getDistinctId()
         let deviceId = identityManager.getDeviceId()
-        if let api = apiClient, !distinctId.isEmpty {
-            await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
-        }
+        let api = distinctId.isEmpty ? nil : apiClient
+        UserDataErasure.begin()
+        eventBatcher.discardPending()
+        // Starts first, so the request is on disk even if the app is killed before the answer.
+        async let told: Void? = api?.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         // Here because the identity erases nothing before the first `initialize()`.
-        eventBatcher.discardHeld()
         await PendingRetry.shared.clear()
         await identityManager.deleteUserData()
+        await told
     }
 
     /// The deferred deep link resolved by the attribution match, when the user came from an

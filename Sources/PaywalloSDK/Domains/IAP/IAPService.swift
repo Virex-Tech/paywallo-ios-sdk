@@ -287,8 +287,9 @@ public final class IAPService: @unchecked Sendable {
         variantId: String?,
         finish: @escaping () async -> Void
     ) async {
+        let erasures = UserDataErasure.count
         do {
-            let response = try await validateWithRetry { try await self.apiClient.validatePurchase(body) }
+            let response = try await validateWithRetry(since: erasures) { try await self.apiClient.validatePurchase(body) }
 
             guard response.success else {
                 // Server answered `valid: false` — the receipt will never validate, drop it.
@@ -313,17 +314,18 @@ public final class IAPService: @unchecked Sendable {
                 return
             }
             log("Validation failed (network) — queued for retry: \(transactionId)")
-            await enqueueValidationRetry(body: body, transactionId: transactionId)
+            await enqueueValidationRetry(body: body, transactionId: transactionId, since: erasures)
         }
     }
 
     /// 3 attempts, 3s apart, rethrowing the last error. A purchase is a money flow, so a
     /// transient blip must not be mistaken for a rejection.
     private func validateWithRetry(
+        since erasures: Int,
         _ attempt: () async throws -> ValidatePurchaseResponse
     ) async throws -> ValidatePurchaseResponse {
         var lastError: Error?
-        for i in 0...validateMaxRetries {
+        for i in 0...validateMaxRetries where UserDataErasure.count == erasures {
             do {
                 return try await attempt()
             } catch {
@@ -353,7 +355,10 @@ public final class IAPService: @unchecked Sendable {
     /// event pipeline uses — because a purchase is a money flow and must not be dropped
     /// silently. A 4xx (invalid receipt) is not retried. StoreKit also redelivers the
     /// un-finished transaction on the next launch as a safety net.
-    func enqueueValidationRetry(body: [String: Any], transactionId: String) async {
+    ///
+    /// `erasures` is the count when the body was built: after a `deleteUserData()` it goes nowhere.
+    func enqueueValidationRetry(body: [String: Any], transactionId: String, since erasures: Int = UserDataErasure.count) async {
+        guard UserDataErasure.count == erasures else { return }
         guard let payload = try? JSONSerialization.data(withJSONObject: body) else {
             log("Validation retry dropped (payload not serializable): \(transactionId)")
             return
@@ -380,13 +385,13 @@ public final class IAPService: @unchecked Sendable {
                 && (400..<500).contains(response.status)
                 && response.status != 429
             guard isPermanent4xx else {
-                await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers)
+                await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers, since: erasures)
                 log("Validation → pendingRetry: \(transactionId) (status \(response.status))")
                 return
             }
             log("Validation dropped (4xx): \(transactionId) (status \(response.status))")
         } catch {
-            await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers)
+            await PendingRetry.shared.save(url: validatePath, body: payload, headers: headers, since: erasures)
             log("Validation → pendingRetry (network): \(transactionId)")
         }
     }
@@ -435,8 +440,9 @@ public final class IAPService: @unchecked Sendable {
         let entitlements = await StoreKitManager.shared.getActiveEntitlements()
         let country = getDeviceCountry()
         var validated: [Purchase] = []
+        let erasures = UserDataErasure.count
 
-        for entitlement in entitlements {
+        for entitlement in entitlements where UserDataErasure.count == erasures {
             let transaction = entitlement.transaction
             let product = productsCache[transaction.productID]
             let purchase = Purchase(
@@ -471,7 +477,7 @@ public final class IAPService: @unchecked Sendable {
                     await StoreKitManager.shared.finishTransaction(transaction)
                 } else {
                     log("Restore: validation failed (network) — queued for retry \(purchase.transactionId)")
-                    await enqueueValidationRetry(body: body, transactionId: purchase.transactionId)
+                    await enqueueValidationRetry(body: body, transactionId: purchase.transactionId, since: erasures)
                 }
             }
         }

@@ -187,8 +187,13 @@ public final class HttpClient {
     private func executeWithRetry(_ request: URLRequest, options: RequestOptions) async throws -> HttpResponse<Data> {
         var attempt = 0
         var lastError: Error?
+        let erasures = UserDataErasure.count
 
         while attempt <= retryConfig.maxRetries {
+            // A body carries data of the person, a GET does not.
+            if options.body != nil, UserDataErasure.count != erasures {
+                throw ClientError(code: ClientErrorCode.eventDeliveryFailed, message: "deleteUserData() ran before the next attempt")
+            }
             do {
                 let response = try await executeRequest(request)
 

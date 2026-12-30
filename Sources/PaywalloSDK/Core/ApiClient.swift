@@ -287,7 +287,7 @@ public final class ApiClient {
         if let deviceId = deviceId, !deviceId.isEmpty { body["deviceId"] = deviceId }
 
         guard let jsonData = try? JSONSerialization.data(withJSONObject: body) else { return }
-        await postWithQueue(url: "/sdk/identity/delete", payload: jsonData, label: "delete_user_data", priority: .critical)
+        await postWithQueue(url: UserDataErasure.path, payload: jsonData, label: "delete_user_data", priority: .critical)
     }
 
     /// Post-ATT enrichment: the install fires immediately without waiting for the prompt, so
@@ -301,10 +301,11 @@ public final class ApiClient {
         guard let jsonData = try? JSONSerialization.data(withJSONObject: body) else { return }
 
         let path = "/sdk/attribution/install-enrich/\(appKey)"
+        let erasures = UserDataErasure.count
         do {
             _ = try await post(path: path, body: jsonData)
         } catch {
-            await PendingRetry.shared.save(url: path, body: jsonData, headers: ["X-App-Key": appKey])
+            await PendingRetry.shared.save(url: path, body: jsonData, headers: ["X-App-Key": appKey], since: erasures)
         }
     }
 

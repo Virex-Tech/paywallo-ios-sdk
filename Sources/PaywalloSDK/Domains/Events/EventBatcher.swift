@@ -97,11 +97,13 @@ open class EventBatcher: EventBatcherProtocol {
         }
     }
 
-    /// `deleteUserData()`: what was waiting for `initialize()` may carry PII and must not leave.
-    func discardHeld() {
+    /// `deleteUserData()`: what waits here, for `initialize()` or for the next flush, may carry PII
+    /// and would leave under the identity of the next person.
+    func discardPending() {
         lock.lock()
         defer { lock.unlock() }
         held = []
+        normalQueue = []
     }
 
     /// Decided under the lock that installs `post`, so an event is either held or sent. Comes
@@ -195,7 +197,9 @@ open class EventBatcher: EventBatcherProtocol {
     ) {
         // Here and not only in `track()`: a `deleteUserData()` on the next line has to find it.
         if priority == .critical, hold(name, properties, timestamp) { return }
+        let erasures = UserDataErasure.count
         Task { [weak self] in
+            guard UserDataErasure.count == erasures else { return }
             await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
         }
     }

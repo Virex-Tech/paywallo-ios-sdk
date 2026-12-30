@@ -146,6 +146,13 @@ public actor PendingRetry {
         await push(url: url, body: body, headers: headers, inFlight: false)
     }
 
+    /// `save()` for a request built before a wait: refused if `deleteUserData()` ran since. Checked
+    /// inside the actor, so the `clear()` of an erase that begins later still finds the item.
+    func save(url: String, body: Data, headers: [String: String], since erasures: Int) async {
+        guard UserDataErasure.count == erasures else { return }
+        await save(url: url, body: body, headers: headers)
+    }
+
     /// Write-ahead: persist the request BEFORE the network attempt and return the reservation id.
     ///
     /// Why (regression 04/08/2026): write-ahead was introduced to fix a measured ~39% loss of
@@ -194,17 +201,21 @@ public actor PendingRetry {
         await persist()
     }
 
-    /// Definitive 4xx on the FIRST attempt. Re-sending cannot change the outcome, but the
-    /// critical event must not disappear from disk — that is how the 03/08 incident lost
-    /// 100% of `$app_installed`.
+    /// Definitive 4xx. Re-sending cannot change the outcome, but the critical event must not
+    /// disappear from disk — that is how the 03/08 incident lost 100% of `$app_installed`.
+    /// A refused erase request does leave: kept, it would hold the id of the person who asked.
     public func markDeadLetter(_ id: String) async {
         await ensureLoaded()
         guard let index = items.firstIndex(where: { $0.id == id }) else {
             log("markDeadLetter() id não encontrado: \(id)")
             return
         }
-        items[index].inFlight = false
-        items[index].deadLetter = true
+        if items[index].url == UserDataErasure.path {
+            items.remove(at: index)
+        } else {
+            items[index].inFlight = false
+            items[index].deadLetter = true
+        }
         await persist()
     }
 
@@ -298,13 +309,7 @@ public actor PendingRetry {
             await persist()
 
         case .clientError:
-            // Definitive 4xx: re-sending the same body cannot change the outcome, but the
-            // critical event (e.g. $app_installed) must not vanish without a trace — it
-            // becomes a dead letter instead of being deleted.
-            if let index = items.firstIndex(where: { $0.id == item.id }) {
-                items[index].deadLetter = true
-            }
-            await persist()
+            await markDeadLetter(item.id)
 
         case .retryable:
             // Not the server's answer: the SDK stopped or the network went away in mid-send. The
@@ -382,9 +387,11 @@ public actor PendingRetry {
         return items
     }
 
+    /// Empties the queue, except for the erase requests: without them the server never learns that
+    /// a person asked to be forgotten while the device was offline.
     public func clear() async {
         await ensureLoaded()
-        items = []
+        items.removeAll { $0.url != UserDataErasure.path }
         await persist()
     }
 

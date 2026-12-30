@@ -126,6 +126,8 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         var crossed = false
         /// Why a sale may have no trace any more.
         var gone: [Int: String] = [:]
+        /// First sends the erase found on their way: the answer may still come, another attempt may not.
+        var stopped: Set<Int> = []
 
         var reachable: Bool { measuring && online }
         func index(_ sale: Int) -> Int? { queue.firstIndex { $0.sale == sale } }
@@ -232,6 +234,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
         mutating func erase() {
             for sale in held + queue.map(\.sale) { gone[sale] = "apagada" }
+            stopped.formUnion(first.keys)
             held = []
             queue = []
         }
@@ -280,11 +283,13 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         var accepted: [String: Int] = [:]
         var mayRepeat: Set<String> = []
         var erased: Set<String> = []
+        /// On the wire when `deleteUserData()` ran, so already out.
+        var outBeforeErase: [Wire.Post] = []
         var failedStarts = 0
         var seen: Set<String> = []
         var trace: [String] = []
         var error: String?
-        var secondTryAfterErase = 0
+        var stoppedInThePause = 0
         private var parsed: (raw: String, rows: [String], order: [String]) = ("", [], [])
         private var bodies: [String: String] = [:]
 
@@ -323,7 +328,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                 guard let id = sale.eventId else { return "\(sale.tx) never left the SDK" }
                 if accepted[id] == nil, !disk.order.contains(id) { return "LOST \(sale.line)" }
             }
-            for post in wire.posts where erased.contains(post.seen.id) { return "sent after deleteUserData(): \(post.seen.line)" }
+            for post in wire.posts where erased.contains(post.seen.id) && !outBeforeErase.contains(where: { $0 === post }) { return "sent after deleteUserData(): \(post.seen.line)" }
 
             let rows = ledger.queue.map { item -> String in
                 let sale = sales[item.sale]
@@ -523,13 +528,13 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             seen.insert("deleteUserData")
             if !ledger.held.isEmpty { seen.insert("deleteUserData com venda à espera do início") }
             if !ledger.pass.isEmpty { seen.insert("deleteUserData no reenvio") }
-            app.batcher.discardHeld()
+            if ledger.first.values.contains(.paused) { seen.insert("deleteUserData entre duas tentativas") }
+            if ledger.first.values.contains(.posting(1)) { seen.insert("deleteUserData no primeiro envio") }
+            UserDataErasure.begin()
+            app.batcher.discardPending()
             await PendingRetry.shared.clear()
-            // What is already on its way is out: the retry on the wire and a first send, which may
-            // still make its second immediate attempt, as in 2.11.2.
-            let out = Set(ledger.first.keys).union(ledger.pass.prefix(1))
-            secondTryAfterErase += ledger.first.count
-            for item in ledger.queue where !out.contains(item.sale) { erased.insert(sales[item.sale].eventId ?? "?") }
+            outBeforeErase = wire.posts
+            for sale in ledger.queue.map(\.sale) + ledger.first.keys + ledger.pass { erased.insert(sales[sale].eventId ?? "?") }
             ledger.erase()
             user += 1
             await check("deleteUserData")
@@ -592,10 +597,15 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
 
         func endPause(_ index: Int) async {
-            let sale = pauseOrder.remove(at: index)
-            ledger.first[sale] = .posting(2)
+            let sale = pauseOrder.remove(at: index), stopped = ledger.stopped.contains(sale)
+            ledger.first[sale] = stopped ? nil : .posting(2)
             wire.endPause(index)
-            await check("second attempt of \(sales[sale].tx)")
+            if stopped {
+                stoppedInThePause += 1
+                // Time for an attempt that must not come to reach the wire.
+                for _ in 0..<50 { await Task.yield() }
+            }
+            await check("\(stopped ? "no " : "")second attempt of \(sales[sale].tx)")
         }
 
         // MARK: Scenes
@@ -688,6 +698,12 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                 await start()
             case 8:
                 if chance(70) { await dueSales(resend: "relógio") } else { await someSales() }
+                if chance(60) {
+                    await start()
+                    await sale()
+                    for post in wire.posts where !post.retry { await answer(post, aReply([429, 503, 0, -1])) }
+                    if chance(70) { await sale() }
+                }
                 if chance(50) {
                     await fullReset()
                     await sale()
@@ -781,13 +797,13 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
         var appeared: [String: Int] = [:], wrong: [String: Int] = [:], gone: [String: Int] = [:]
-        var stories = 0, handed = 0, errors = 0, secondTries = 0
+        var stories = 0, handed = 0, errors = 0, stopped = 0
         for number in only.map({ $0...$0 }) ?? 0...(count - 1) {
             let story = Story(seed: seed &+ UInt64(number) &* 1_000_003, defaults: defaults)
             await story.run()
             stories += 1
             handed += story.sales.count
-            secondTries += story.secondTryAfterErase
+            stopped += story.stoppedInThePause
             for why in story.ledger.gone.values { gone[why, default: 0] += 1 }
             for situation in story.seen {
                 appeared[situation, default: 0] += 1
@@ -805,7 +821,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             print("situação: \(situation) | apareceu em \(times) de \(stories) | errou em \(wrong[situation] ?? 0)")
         }
         print("saída prevista pelas regras: \(gone.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
-        print("envio já em curso no deleteUserData (pode fazer a 2ª tentativa imediata, como na 2.11.2): \(secondTries)")
+        print("envio parado entre duas tentativas pelo deleteUserData: \(stopped)")
         print("total: historias=\(stories) vendas=\(handed) erros=\(errors) semente=\(seed)")
     }
 }
@@ -987,7 +1003,7 @@ final class PurchaseQueueTimingTests: XCTestCase {
         let server = self.server
         let batcher = EventBatcher()
         batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("apagada")], priority: .critical)
-        batcher.discardHeld()
+        batcher.discardPending()
         batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("depois")], priority: .critical)
         batcher.initialize(post: { _, body, _, _ in _ = await server.answer(body) }, contextProvider: { IngestContext() })
         let sent = await wait { await !self.server.arrived.isEmpty }

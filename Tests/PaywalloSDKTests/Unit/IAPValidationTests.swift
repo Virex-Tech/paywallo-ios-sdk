@@ -223,4 +223,63 @@ final class IAPValidationTests: XCTestCase {
         XCTAssertEqual(decoded?["product_id"] as? String, "com.test.pro")
         XCTAssertNil(decoded?["events"])
     }
+
+    // MARK: - deleteUserData()
+
+    /// The person was erased between two attempts: neither the receipt nor its copy for later leaves.
+    func testValidateAndSettle_erasedInTheMiddle_sendsAndKeepsNothing() async {
+        MockURLProtocol.enqueue { _ in
+            UserDataErasure.begin()
+            throw URLError(.networkConnectionLost)
+        }
+
+        await service.validateAndSettle(
+            body: body, productId: "com.test.pro", transactionId: "txn_001", paywallId: nil, variantId: nil,
+            finish: { XCTFail("StoreKit still has to redeliver it") }
+        )
+
+        let pending = await PendingRetry.shared.snapshot()
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 1)
+        XCTAssertTrue(pending.isEmpty)
+        XCTAssertTrue(spy.calls.isEmpty)
+    }
+
+    func testEnqueueValidationRetry_erasedDuringTheLastAttempt_isNotPersisted() async {
+        for _ in 0..<2 { MockURLProtocol.enqueueResponse(statusCode: 503) }
+        MockURLProtocol.enqueue { _ in
+            UserDataErasure.begin()
+            throw URLError(.networkConnectionLost)
+        }
+
+        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
+
+        let pending = await PendingRetry.shared.snapshot()
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 3)
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    func testEnrichInstall_erasedDuringTheLastAttempt_isNotPersisted() async {
+        for _ in 0..<2 { MockURLProtocol.enqueueError(URLError(.networkConnectionLost)) }
+        MockURLProtocol.enqueue { _ in
+            UserDataErasure.begin()
+            throw URLError(.networkConnectionLost)
+        }
+
+        await apiClient.enrichInstall(distinctId: "erased", idfa: "idfa", attStatus: "authorized")
+
+        let pending = await PendingRetry.shared.snapshot()
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 3)
+        XCTAssertTrue(pending.isEmpty)
+    }
+
+    /// What carries no data of the person goes on: a GET for the products keeps its attempts.
+    func testHttpClient_eraseDoesNotStopTheRetryOfAGet() async throws {
+        MockURLProtocol.enqueue { _ in
+            UserDataErasure.begin()
+            throw URLError(.networkConnectionLost)
+        }
+        let response = try await apiClient.httpClient.getRaw(path: "/sdk/plans")
+        XCTAssertTrue(response.ok)
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 2)
+    }
 }
