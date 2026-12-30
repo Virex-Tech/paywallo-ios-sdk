@@ -704,7 +704,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                     for post in wire.posts where !post.retry { await answer(post, aReply([429, 503, 0, -1])) }
                     if chance(70) { await sale() }
                 }
-                if chance(50) {
+                if chance(70) {
                     await fullReset()
                     await sale()
                 }
