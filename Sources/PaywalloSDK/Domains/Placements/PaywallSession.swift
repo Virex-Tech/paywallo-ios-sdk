@@ -186,8 +186,9 @@ final class PaywallSession {
         return await present(request, snapshot, match, primary: primary)
     }
 
+    /// A paywall missing from the config counts as gated: its failure must not unlock the feature.
     private func isGated(_ snapshot: PlacementSnapshot, _ match: PlacementMatch) -> Bool {
-        snapshot.config.paywall(match.variant.paywallId)?.isGated ?? false
+        snapshot.config.paywall(match.variant.paywallId)?.isGated ?? true
     }
 
     private func present(
@@ -278,6 +279,8 @@ final class PaywallSession {
     private func conclude(_ shown: Shown) async {
         if shown.outcome == .loadFailed {
             handler?.onError?(PlacementError(code: PlacementErrorCode.loadFailed))
+            // Declining the offer would give the feature: our failure must not block it.
+            if !shown.gated { feature?() }
             return
         }
         let paid = shown.outcome == .purchased || shown.outcome == .restored

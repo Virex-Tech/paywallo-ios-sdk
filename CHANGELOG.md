@@ -9,7 +9,7 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
-## [Não lançado]
+## [2.12.0] - Não lançado
 
 ### Precisa agir?
 

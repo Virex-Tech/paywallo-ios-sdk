@@ -792,7 +792,7 @@ final class PlacementEngineTests: XCTestCase {
         let seconds = await elapsed { await register(engine) }
 
         XCTAssertLessThan(seconds, 1.5)
-        XCTAssertEqual(results, ["error:load_failed"])
+        XCTAssertEqual(results, ["error:load_failed", "feature"])
     }
 
     func testDismissWhileLoadingCancelsTheOpening() async {
@@ -924,8 +924,17 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(results, ["present", "dismiss:purchased", "feature"])
     }
 
-    func testLoadFailedNeverRunsFeatureNorCountsTheLimit() async {
+    func testLoadFailedOfANonGatedPaywallRunsFeatureAndDoesNotCountTheLimit() async {
         serve(config(limit: #"{"count":1,"unit":"ever"}"#))
+        let engine = makeEngine()
+        presenter.act = { _, _ in .loadFailed }
+        await register(engine)
+        await register(engine)
+        XCTAssertEqual(results, ["error:load_failed", "feature", "error:load_failed", "feature"])
+    }
+
+    func testLoadFailedOfAGatedPaywallNeverRunsFeature() async {
+        serve(config(gating: "gated", limit: #"{"count":1,"unit":"ever"}"#))
         let engine = makeEngine()
         presenter.act = { _, _ in .loadFailed }
         await register(engine)
