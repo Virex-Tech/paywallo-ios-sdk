@@ -56,11 +56,17 @@ public actor PendingRetry {
     /// `attempts` 0→1→2 inside one second, collapsing the 1min/5min policy and dropping a
     /// critical event from disk with only a debug-gated log.
     private var processingLock = false
+    /// How many times `dispose()` ran: a send that crossed one says nothing about the server.
+    private var disposals = 0
     private var timerTask: Task<Void, Never>?
     private var networkUnsubscribe: (() -> Void)?
 
-    private let storage: NativeStorage
+    private var storage: NativeStorage
     private let storageKey: String
+
+    /// Injectable so tests move the clock instead of waiting real minutes.
+    static var nowMs: () -> Double = { Date().timeIntervalSince1970 * 1000 }
+    static var processIntervalMs = PaywalloConstants.pendingRetryProcessIntervalMs
 
     public init(storage: NativeStorage = .shared, storageKey: String = PaywalloConstants.pendingRetryKey) {
         self.storage = storage
@@ -74,12 +80,14 @@ public actor PendingRetry {
         await ensureLoaded()
 
         if timerTask == nil {
-            let intervalNs = UInt64(PaywalloConstants.pendingRetryProcessIntervalMs) * 1_000_000
+            let intervalNs = UInt64(Self.processIntervalMs) * 1_000_000
             timerTask = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(nanoseconds: intervalNs)
                     if Task.isCancelled { return }
-                    await self?.process()
+                    // In its own task: `dispose()` cancels this one, and the cancellation would
+                    // cut the POST in flight and count as a failed attempt.
+                    Task { await self?.process() }
                 }
             }
         }
@@ -110,14 +118,24 @@ public actor PendingRetry {
         self.poster = poster
     }
 
+    /// Test seam: a new launch of the app, with that disk and nothing in memory.
+    func relaunchForTesting(storage: NativeStorage) {
+        dispose()
+        self.storage = storage
+        items = []
+        loaded = false
+        processingLock = false
+    }
+
+    /// Stops sending. `items` stays: it equals the disk and knows what is still in flight, while
+    /// emptying it made the answer of that send persist an empty list over the waiting purchases.
     public func dispose() {
         timerTask?.cancel()
         timerTask = nil
         networkUnsubscribe?()
         networkUnsubscribe = nil
         poster = nil
-        loaded = false
-        items = []
+        disposals += 1
     }
 
     // MARK: - Write paths
@@ -243,7 +261,7 @@ public actor PendingRetry {
     // MARK: - Processing
 
     public func process() async {
-        guard let poster = poster else { return }
+        guard poster != nil else { return }
         // Do not burn an attempt while offline: wait for the network to come back (the
         // NetworkMonitor listener fires process() on "online"). Without this gate the 30s
         // interval would spend both attempts in ~6min offline and the critical event would
@@ -261,11 +279,17 @@ public actor PendingRetry {
         // re-sent in parallel by the 30s interval — a duplicate created by the write-ahead itself.
         let due = items.filter { $0.inFlight != true && $0.deadLetter != true && $0.nextAt <= now }
         for item in due {
+            // The send before this one took a while: `dispose()` or a network loss ends the pass
+            // with the rest on disk, a new `initialize()` changes the poster, and `clear()`
+            // leaves nothing to send.
+            guard let poster = poster, NetworkMonitor.shared.isOnline() else { return }
+            guard items.contains(where: { $0.id == item.id }) else { continue }
             await processItem(item, poster: poster)
         }
     }
 
     private func processItem(_ item: PendingItem, poster: @escaping PendingRetryPoster) async {
+        let disposalsBefore = disposals
         let outcome = await attemptPost(item, poster: poster)
 
         switch outcome {
@@ -283,6 +307,9 @@ public actor PendingRetry {
             await persist()
 
         case .retryable:
+            // Not the server's answer: the SDK stopped or the network went away in mid-send. The
+            // attempt is not spent, and the item stays due for the next `initialize()` or "online".
+            guard disposals == disposalsBefore, NetworkMonitor.shared.isOnline() else { return }
             guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
             items[index].attempts += 1
             if items[index].attempts >= PaywalloConstants.pendingRetryDelaysMs.count {
@@ -362,10 +389,6 @@ public actor PendingRetry {
     }
 
     // MARK: - Helpers
-
-    private static func nowMs() -> Double {
-        Date().timeIntervalSince1970 * 1000
-    }
 
     private func log(_ message: String) {
         guard debug else { return }

@@ -50,6 +50,9 @@ public struct BatchEvent {
 /// - `normal` → buffered and flushed on whichever comes first: `batchMaxSize` events or
 ///   `batchFlushMs`. A failure here is a deliberate drop, reported through `onError`.
 ///
+/// Before `initialize()`, and between `dispose()` and the next one, a `critical` event waits in
+/// memory and leaves under the identity of that start. An app killed before it loses the event.
+///
 /// There is no queue. Incident 03/08/2026: the OfflineQueue made critical events
 /// queue-only and its processor re-wrapped the V2 envelope as `{events: [envelope, …]}`,
 /// dropping 100% of `$app_installed`. See
@@ -66,6 +69,7 @@ open class EventBatcher: EventBatcherProtocol {
     private var observer: EventObserver?
     private var debug = false
     private var disposed = false
+    private var held: [(name: String, properties: [String: AnyCodable], timestamp: TimeInterval)] = []
 
     private let batchMaxSize = PaywalloConstants.batchMaxSize  // 25
     private let flushIntervalMs = PaywalloConstants.batchFlushMs  // 10000
@@ -78,11 +82,40 @@ open class EventBatcher: EventBatcherProtocol {
         distinctIdProvider: (() -> String)? = nil,
         debug: Bool = false
     ) {
+        lock.lock()
         self.post = post
         self.contextProvider = contextProvider
         self.distinctIdProvider = distinctIdProvider
         self.debug = debug
         self.disposed = false  // Reset so enqueue works after fullReset + re-init
+        let waiting = held
+        held = []
+        lock.unlock()
+
+        for event in waiting {
+            enqueue(name: event.name, properties: event.properties, priority: .critical, timestamp: event.timestamp)
+        }
+    }
+
+    /// `deleteUserData()`: what was waiting for `initialize()` may carry PII and must not leave.
+    func discardHeld() {
+        lock.lock()
+        defer { lock.unlock() }
+        held = []
+    }
+
+    /// Decided under the lock that installs `post`, so an event is either held or sent. Comes
+    /// before the observer, which sees the event once, when it leaves.
+    private func hold(_ name: String, _ properties: [String: AnyCodable], _ timestamp: TimeInterval?) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard disposed || post == nil else { return false }
+        if held.count >= PaywalloConstants.pendingRetryMaxItems {
+            // Outside the debug guard, as in PendingRetry: this is a real loss.
+            print("[Paywallo:Batcher] PERDA: \(held.count) eventos críticos à espera do initialize(), descartando o mais antigo: \(held.removeFirst().name)")
+        }
+        held.append((name, properties, timestamp ?? Date().timeIntervalSince1970 * 1000))
+        return true
     }
 
     /// Funnel milestones (SKAN). Called synchronously and guarded — the observer must never
@@ -99,7 +132,11 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) async {
-        guard !isDisposed() else { return }
+        if priority == .critical {
+            if hold(name, properties, timestamp) { return }
+        } else if isDisposed() {
+            return
+        }
 
         // V2 taxonomy: drop deprecated events at the source so no junk reaches the server.
         if EventFamilies.isDeprecated(name) {
@@ -156,6 +193,8 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) {
+        // Here and not only in `track()`: a `deleteUserData()` on the next line has to find it.
+        if priority == .critical, hold(name, properties, timestamp) { return }
         Task { [weak self] in
             await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
         }
@@ -205,6 +244,12 @@ open class EventBatcher: EventBatcherProtocol {
         return normalQueue.count >= batchMaxSize
     }
 
+    private func currentWiring() -> (post: EventPostFn?, context: (() -> IngestContext)?, distinctId: (() -> String)?) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (post, contextProvider, distinctIdProvider)
+    }
+
     private func drainBuffer() -> [BatchEvent] {
         lock.lock()
         defer { lock.unlock() }
@@ -233,10 +278,11 @@ open class EventBatcher: EventBatcherProtocol {
     /// downstream) is what lets `PendingRetry` persist and re-post the exact same bytes —
     /// the envelope is never rebuilt, re-wrapped or merged with another one.
     private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority) async {
-        guard let post = post else { return }
+        let wiring = currentWiring()
+        guard let post = wiring.post else { return }
 
-        let context = contextProvider?() ?? IngestContext()
-        let fallbackDistinctId = distinctIdProvider?() ?? ""
+        let context = wiring.context?() ?? IngestContext()
+        let fallbackDistinctId = wiring.distinctId?() ?? ""
         let inputs = events.map { event in
             EventInput(
                 family: event.family,

@@ -629,6 +629,9 @@ public final class PaywalloClient {
         if let api = apiClient, !distinctId.isEmpty {
             await api.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         }
+        // Here because the identity erases nothing before the first `initialize()`.
+        eventBatcher.discardHeld()
+        await PendingRetry.shared.clear()
         await identityManager.deleteUserData()
     }
 

@@ -216,6 +216,62 @@ final class PendingRetryWireTests: XCTestCase {
         XCTAssertEqual(remaining, 0)
     }
 
+    // MARK: - `fullReset()` no meio de um reenvio
+
+    /// Três vendas vencidas, a primeira em reenvio, e o app chama `fullReset()` (`dispose()`)
+    /// antes da resposta. Devolve o que o servidor recebeu e o que uma nova abertura acha no disco.
+    private func fullResetDuringARetry(status: Int, startAgainFirst: Bool) async throws -> (sent: [String], left: [PendingItem]) {
+        NetworkMonitor.shared.initialize()
+        try await waitUntilOnline()
+
+        let names = ["venda_1", "venda_2", "venda_3"]
+        let items = names.map {
+            PendingItem(id: $0, url: "/sdk/ingest/batch", body: Data($0.utf8), headers: [:], attempts: 1, nextAt: 0, inFlight: false, deadLetter: nil)
+        }
+        _ = storage.set(storageKey, value: String(data: try JSONEncoder().encode(items), encoding: .utf8)!)
+
+        let gate = PostedBodies(), posted = PostedBodies()
+        let retry = makeRetry()
+        await retry.setPosterForTesting { url, body, headers in
+            await posted.record(url: url, body: body, headers: headers)
+            while await gate.all.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
+            return (ok: status == 200, status: status)
+        }
+        let running = Task { await retry.process() }
+        try await waitUntil { await posted.all.count == 1 }
+
+        await retry.dispose()
+        if startAgainFirst {
+            await retry.setPosterForTesting { url, body, headers in
+                await posted.record(url: url, body: body, headers: headers)
+                return (ok: true, status: 200)
+            }
+        }
+        await gate.record(url: "", body: Data(), headers: [:])
+        await running.value
+
+        let sent = await posted.all.map { String(data: $0.body, encoding: .utf8)! }
+        return (sent, await makeRetry().snapshot())
+    }
+
+    func testFullResetDuringARetryKeepsThePurchasesThatWait() async throws {
+        for status in [200, 400, 503, 0] {
+            let (sent, left) = try await fullResetDuringARetry(status: status, startAgainFirst: false)
+            XCTAssertEqual(sent, ["venda_1"], "status \(status)")
+            XCTAssertEqual(left.map(\.id), status == 200 ? ["venda_2", "venda_3"] : ["venda_1", "venda_2", "venda_3"], "status \(status)")
+            XCTAssertEqual(left.map(\.attempts), left.map { _ in 1 }, "o SDK parou no meio: a tentativa não conta (status \(status))")
+            XCTAssertEqual(left.first?.deadLetter, status == 400 ? true : nil, "status \(status)")
+        }
+    }
+
+    func testFullResetAndInitializeDuringARetryDeliversEachPurchaseOnce() async throws {
+        for status in [200, 400, 503, 0] {
+            let (sent, left) = try await fullResetDuringARetry(status: status, startAgainFirst: true)
+            XCTAssertEqual(sent, ["venda_1", "venda_2", "venda_3"], "status \(status)")
+            XCTAssertEqual(left.map(\.id), status == 200 ? [] : ["venda_1"], "status \(status)")
+        }
+    }
+
     /// Espera uma condição assíncrona virar verdadeira, com deadline.
     private func waitUntil(
         timeout: TimeInterval = 3,

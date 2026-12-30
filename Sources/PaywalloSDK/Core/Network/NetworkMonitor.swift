@@ -17,7 +17,9 @@ public enum NetworkState: String, Sendable {
 public final class NetworkMonitor {
     public static let shared = NetworkMonitor()
 
-    private let monitor: NWPathMonitor
+    /// One per `initialize()`: a cancelled `NWPathMonitor` never reports again, so keeping it
+    /// would leave `isOnline()` false, and `PendingRetry` stopped, until the app was closed.
+    private(set) var monitor: NWPathMonitor?
     private let monitorQueue = DispatchQueue(label: "com.paywallo.sdk.network", qos: .utility)
     private let lock = NSLock()
     private var listeners: [UUID: NetworkListener] = [:]
@@ -25,9 +27,7 @@ public final class NetworkMonitor {
     private var initialized = false
     private var debug = false
 
-    public init() {
-        self.monitor = NWPathMonitor()
-    }
+    public init() {}
 
     public func initialize() {
         lock.lock()
@@ -36,25 +36,35 @@ public final class NetworkMonitor {
             return
         }
         initialized = true
+        let monitor = NWPathMonitor()
+        self.monitor = monitor
         lock.unlock()
 
-        monitor.pathUpdateHandler = { [weak self] path in
-            guard let self = self else { return }
-            let previousOnline = self.isOnline()
-            self.lock.lock()
-            self.currentStatus = path.status
-            self.lock.unlock()
-            let nowOnline = self.isOnline()
-
-            if previousOnline != nowOnline {
-                self.log("Network state changed: \(nowOnline ? "online" : "offline")")
-                self.notifyListeners(nowOnline)
-            }
+        monitor.pathUpdateHandler = { [weak self, weak monitor] path in
+            self?.pathChanged(path.status, from: monitor)
         }
 
         monitor.start(queue: monitorQueue)
         setupAppStateListeners()
         log("Initialized")
+    }
+
+    /// `source` tells a late notice of a monitor that `dispose()` cancelled from the current one.
+    func pathChanged(_ status: NWPath.Status, from source: NWPathMonitor?) {
+        lock.lock()
+        guard let source = source, source === monitor else {
+            lock.unlock()
+            return
+        }
+        let previousOnline = currentStatus == .satisfied
+        currentStatus = status
+        lock.unlock()
+        let nowOnline = status == .satisfied
+
+        if previousOnline != nowOnline {
+            log("Network state changed: \(nowOnline ? "online" : "offline")")
+            notifyListeners(nowOnline)
+        }
     }
 
     private func setupAppStateListeners() {
@@ -112,7 +122,7 @@ public final class NetworkMonitor {
     public func forceCheck() -> NetworkState {
         guard isInitialized() else { return .unknown }
         lock.lock()
-        currentStatus = monitor.currentPath.status
+        if let monitor = monitor { currentStatus = monitor.currentPath.status }
         lock.unlock()
         return getState()
     }
@@ -138,8 +148,9 @@ public final class NetworkMonitor {
     }
 
     public func dispose() {
-        monitor.cancel()
         lock.lock()
+        monitor?.cancel()
+        monitor = nil
         listeners.removeAll()
         initialized = false
         currentStatus = .requiresConnection

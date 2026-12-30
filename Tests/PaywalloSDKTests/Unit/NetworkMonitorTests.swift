@@ -35,6 +35,25 @@ final class NetworkMonitorTests: XCTestCase {
         XCTAssertEqual(monitor.forceCheck(), .unknown)
     }
 
+    /// `fullReset()` followed by `initialize()`: without a new measure `PendingRetry` would deliver
+    /// nothing until the app was closed.
+    func testReportsTheNetworkAgainAfterEachDisposeAndInitialize() async throws {
+        func waitUntilOnline() async throws -> Bool {
+            for _ in 0..<500 where !monitor.isOnline() { try await Task.sleep(nanoseconds: 10_000_000) }
+            return monitor.isOnline()
+        }
+        monitor.initialize()
+        let first = try await waitUntilOnline()
+        try XCTSkipUnless(first, "no network here")
+        for round in 1...5 {
+            monitor.dispose()
+            XCTAssertFalse(monitor.isOnline())
+            monitor.initialize()
+            let again = try await waitUntilOnline()
+            XCTAssertTrue(again, "round \(round)")
+        }
+    }
+
     func testGetStateIsNeverUnknownAfterInit() {
         monitor.initialize()
         XCTAssertNotEqual(monitor.getState(), .unknown, "depois do initialize o estado é medido")

@@ -93,6 +93,88 @@ final class EventBatcherTests: XCTestCase {
         XCTAssertEqual(recorder.calls.count, 1)
     }
 
+    // MARK: - Critical without an `initialize()` waits for it
+
+    /// The purchases posted so far, in the order of their time: "tx|time".
+    private func purchases(_ recorder: PostRecorder) throws -> [String] {
+        try recorder.calls.indices.flatMap { index -> [String] in
+            let events = try recorder.envelope(at: index)["events"] as? [[String: Any]] ?? []
+            return events.map { event in
+                let payload = event["payload"] as? [String: Any]
+                return "\(payload?["tx_id"] as? String ?? "?")|\((event["ts"] as? NSNumber)?.intValue ?? 0)"
+            }
+        }.sorted()
+    }
+
+    private func waitForCalls(_ count: Int, _ recorder: PostRecorder) async {
+        for _ in 0..<1_000 where recorder.calls.count < count { try? await Task.sleep(nanoseconds: 5_000_000) }
+        try? await Task.sleep(nanoseconds: 50_000_000) // one more than expected would show up here
+    }
+
+    func testCritical_beforeInitialize_leavesOnceAfterIt_withItsOwnTime() async throws {
+        let recorder = PostRecorder()
+        let batcher = EventBatcher()
+        batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("tx_1")], priority: .critical, timestamp: 1_715_000_000_001)
+        await batcher.track(name: "transaction", properties: ["tx_id": AnyCodable("tx_2")], priority: .critical, timestamp: 1_715_000_000_002)
+        XCTAssertTrue(recorder.calls.isEmpty)
+
+        batcher.initialize(post: recorder.makePostFn(), contextProvider: { IngestContext() }, distinctIdProvider: { "user_1" })
+        await waitForCalls(2, recorder)
+
+        XCTAssertEqual(try purchases(recorder), ["tx_1|1715000000001", "tx_2|1715000000002"])
+        let context = try recorder.envelope(at: 0)["context"] as? [String: Any]
+        XCTAssertEqual(context?["distinct_id"] as? String, "user_1")
+    }
+
+    func testCritical_betweenDisposeAndInitialize_leavesOnceAfterIt() async throws {
+        let recorder = PostRecorder()
+        let batcher = makeBatcher(recorder)
+        var seen = 0
+        batcher.setEventObserver { _, _ in seen += 1 }
+        batcher.dispose()
+        await batcher.track(name: "transaction", properties: ["tx_id": AnyCodable("tx_1")], priority: .critical, timestamp: 1)
+        XCTAssertEqual(seen, 0, "the observer sees the event when it leaves, not twice")
+
+        batcher.initialize(post: recorder.makePostFn(), contextProvider: { IngestContext() }, distinctIdProvider: { "user_2" })
+        await waitForCalls(1, recorder)
+
+        XCTAssertEqual(try purchases(recorder), ["tx_1|1"])
+        XCTAssertEqual(seen, 1)
+    }
+
+    func testCritical_beforeInitialize_keepsTheNewestFifty() async throws {
+        let recorder = PostRecorder()
+        let batcher = EventBatcher()
+        for n in 1...51 {
+            batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("tx")], priority: .critical, timestamp: TimeInterval(n))
+        }
+        batcher.initialize(post: recorder.makePostFn(), contextProvider: { IngestContext() })
+        await waitForCalls(50, recorder)
+
+        XCTAssertEqual(try purchases(recorder), (2...51).map { "tx|\($0)" }.sorted())
+    }
+
+    /// A hundred purchases from many threads while `initialize()` installs the post, at most fifty
+    /// of them before it: each one is either held or sent, and none is both.
+    func testCritical_duringInitialize_leavesOnce() async throws {
+        for _ in 0..<20 {
+            let recorder = PostRecorder()
+            let batcher = EventBatcher()
+            let started = DispatchGroup()
+            started.enter()
+            DispatchQueue.concurrentPerform(iterations: 101) { n in
+                if n == 25 {
+                    batcher.initialize(post: recorder.makePostFn(), contextProvider: { IngestContext() })
+                    return started.leave()
+                }
+                if n > 50 { started.wait() }
+                batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("tx")], priority: .critical, timestamp: TimeInterval(n))
+            }
+            await waitForCalls(100, recorder)
+            XCTAssertEqual(try purchases(recorder), (0...100).filter { $0 != 25 }.map { "tx|\($0)" }.sorted())
+        }
+    }
+
     // MARK: - Normal buffers and flushes
 
     func testNormal_isBufferedUntilFlush() async {
