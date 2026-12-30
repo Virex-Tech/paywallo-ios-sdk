@@ -53,7 +53,7 @@ struct BridgeMessageV2: Equatable {
             let inApp = payload["mode"] == .string("in-app")
             body = text("url").map { .openURL($0, inApp: inApp) }
         case "custom-callback":
-            if let callbackId = text("callbackId"), let name = text("name"), PlacementName.isIdentifier(name) {
+            if let callbackId = text("callbackId"), let name = text("name"), PlacementName.isCallback(name) {
                 let variables = callbackValues(payload["variables"])
                 body = .customCallback(callbackId: callbackId, name: name, variables: variables)
             } else {

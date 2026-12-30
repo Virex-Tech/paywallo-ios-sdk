@@ -35,11 +35,11 @@
 		},
 		{
 			"name": "Home",
-			"valid": false
+			"valid": true
 		},
 		{
-			"name": "homeE",
-			"valid": false
+			"name": "caffeineLogged",
+			"valid": true
 		},
 		{
 			"name": "1x",
@@ -3194,7 +3194,7 @@
 					"subscription": null
 				}
 			},
-			"placement": "Home",
+			"placement": "1home",
 			"params": {},
 			"now": 1800000000000,
 			"presenter": "ready",

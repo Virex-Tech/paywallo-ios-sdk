@@ -114,14 +114,23 @@ final class PaywallSession {
         runtime.dependencies.distinctId() != distinctId || runtime.store.generation != snapshot.generation
     }
 
+    /// What the user gave up on: without it an exit campaign applies to every paywall.
+    private var offerOrigin: [String: JSONValue] {
+        [
+            "paywall_id": match.variant.paywallId.map(JSONValue.string) ?? .null,
+            "presented_by_event_name": .string(placement),
+        ]
+    }
+
     /// `nil` when the offer did not get on screen: what counts is the last paywall seen.
     private func showAutomatic(
         _ placement: String, _ params: [String: JSONValue], stillWanted: () -> Bool
     ) async -> Shown? {
         guard let config = runtime.config.document, !isOfferForGoneUser(placement) else { return nil }
         let campaigns = config.campaigns(for: placement)
+        let given = Self.automaticOffers.contains(placement) ? params.merging(offerOrigin) { $1 } : params
         let snapshot = await engine.takeSnapshot(
-            config, placement: placement, params: params, needsSubscription: !campaigns.isEmpty
+            config, placement: placement, params: given, needsSubscription: !campaigns.isEmpty
         )
         // The generation of the original `register`: after a `reset()` nothing is written.
         let current = self.snapshot.generation == runtime.store.generation

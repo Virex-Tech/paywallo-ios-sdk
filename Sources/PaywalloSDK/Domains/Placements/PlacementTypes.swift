@@ -89,11 +89,17 @@ enum PlacementName {
         "paywall_decline", "transaction_abandon", "transaction_fail",
     ]
 
-    /// `^[a-z][a-z0-9_]{0,63}$`
-    static func isIdentifier(_ name: String) -> Bool {
+    /// `^[a-z][a-z0-9_]{0,63}$`, the format of callback names.
+    static func isCallback(_ name: String) -> Bool {
+        isIdentifier(name) && !name.utf8.contains { (65...90).contains($0) }
+    }
+
+    /// `^[A-Za-z][A-Za-z0-9_]{0,63}$`
+    private static func isIdentifier(_ name: String) -> Bool {
         let bytes = Array(name.utf8)
-        return (1...64).contains(bytes.count) && (97...122).contains(bytes[0])
-            && bytes.allSatisfy { (97...122).contains($0) || (48...57).contains($0) || $0 == 95 }
+        func isLetter(_ byte: UInt8) -> Bool { (97...122).contains(byte) || (65...90).contains(byte) }
+        return (1...64).contains(bytes.count) && isLetter(bytes[0])
+            && bytes.allSatisfy { isLetter($0) || (48...57).contains($0) || $0 == 95 }
     }
 
     /// An identifier that is not an ingest family and not automatic.

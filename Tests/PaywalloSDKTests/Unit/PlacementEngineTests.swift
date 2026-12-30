@@ -207,6 +207,17 @@ final class PlacementEngineTests: XCTestCase {
         XCTAssertEqual(results, ["present", "dismiss:declined", "feature"])
     }
 
+    func testExitOfferKnowsWhichPaywallWasClosed() async {
+        serve(exitOfferConfig())
+        await register(makeEngine())
+
+        XCTAssertEqual(presenter.presented.map(\.paywallId), ["pw1", "pw2"])
+        guard case .object(let context)? = presenter.presented.last?.context else { return XCTFail("no context") }
+        XCTAssertEqual(context["params"], .object([
+            "paywall_id": .string("pw1"), "presented_by_event_name": .string("onboarding_end"),
+        ]))
+    }
+
     func testFailedReplacementDoesNotCloseTheOpenPaywall() async {
         serveBrokenOffer()
         var dismissedByOffer = false
@@ -877,7 +888,7 @@ final class PlacementEngineTests: XCTestCase {
     func testInvalidAndAutomaticNamesAreRefused() async {
         serve(config())
         let engine = makeEngine()
-        for name in ["Bad", "app_launch", "paywall", String(repeating: "a", count: 65)] {
+        for name in ["1bad", "app_launch", "paywall", String(repeating: "a", count: 65)] {
             await register(engine, name)
         }
         XCTAssertEqual(results, Array(repeating: "error:invalid_placement", count: 4))
