@@ -110,12 +110,21 @@ final class RetryCircuitBreaker {
 }
 
 /// `deleteUserData()` ends every send of that person that has not left yet. Whoever holds a request
-/// across a wait (a pause between attempts, a task still to start) reads `count` when it is asked to
-/// send, and gives up if it moved. The item missing from `PendingRetry` proves nothing: the cap of
-/// 50 also takes out requests in flight.
+/// across a wait (a pause between attempts, a task still to start) keeps the `count` of the moment
+/// it was asked for, and gives up if it moved. The item missing from `PendingRetry` proves nothing:
+/// the cap of 50 also takes out requests in flight.
 enum UserDataErasure {
     /// The request that tells the server. The erase it announces neither stops nor discards it.
     static let path = "/sdk/identity/delete"
+
+    /// The `count` of when the app tracked what is now being posted. Without it, an erase between
+    /// the two would find the request looking like one of the next person. Built by hand because the
+    /// `@TaskLocal` macro needs the compiler plugin server, which a sandboxed build cannot start.
+    static let asked = TaskLocal<Int?>(wrappedValue: nil)
+
+    static func stops(_ url: String, askedAt erasures: Int) -> Bool {
+        url != path && count != erasures
+    }
 
     private static let lock = NSLock()
     private static var erasures = 0
@@ -173,7 +182,7 @@ private func runWithRetryPolicy(
     let breaker = RetryCircuitBreaker.shared
 
     for attempt in 1...PaywalloConstants.retryMaxAttempts {
-        if url != UserDataErasure.path, UserDataErasure.count != erasures { return .erased }
+        if UserDataErasure.stops(url, askedAt: erasures) { return .erased }
 
         // The breaker OBSERVES every request (so it opens correctly even on
         // critical-dominated traffic) but only BLOCKS the non-critical ones: a critical
@@ -232,20 +241,20 @@ public func postWithQueue(
     priority: EventPriority = .normal
 ) async {
     let isCritical = priority == .critical
-    let erasures = UserDataErasure.count
+    let erasures = UserDataErasure.asked.get() ?? UserDataErasure.count
     let headers = ["X-App-Key": deps.getAppKey()]
     var reservationId: String?
     if isCritical {
         // A failed reservation must not cancel the send: losing the write-ahead is better
         // than losing the event.
-        reservationId = await PendingRetry.shared.reserve(url: url, body: payload, headers: headers)
+        reservationId = await PendingRetry.shared.reserve(url: url, body: payload, headers: headers, since: erasures)
     }
 
     let outcome = await runWithRetryPolicy(deps: deps, url: url, payload: payload, label: label, isCritical: isCritical, erasures: erasures)
 
     switch outcome {
     case .erased:
-        // The reservation may have reached the disk after the erase emptied it.
+        // Not left to the `clear()` of the erase: the app may die before it.
         if let reservationId = reservationId { await PendingRetry.shared.remove(reservationId) }
 
     case .response(let response):

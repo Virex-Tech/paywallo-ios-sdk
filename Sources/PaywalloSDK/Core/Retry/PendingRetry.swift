@@ -146,11 +146,16 @@ public actor PendingRetry {
         await push(url: url, body: body, headers: headers, inFlight: false)
     }
 
-    /// `save()` for a request built before a wait: refused if `deleteUserData()` ran since. Checked
-    /// inside the actor, so the `clear()` of an erase that begins later still finds the item.
+    /// `save()` and `reserve()` of the SDK itself: refused if `deleteUserData()` ran since the request
+    /// was asked for. Checked inside the actor, so the `clear()` of a later erase finds the item.
     func save(url: String, body: Data, headers: [String: String], since erasures: Int) async {
-        guard UserDataErasure.count == erasures else { return }
+        guard !UserDataErasure.stops(url, askedAt: erasures) else { return }
         await save(url: url, body: body, headers: headers)
+    }
+
+    func reserve(url: String, body: Data, headers: [String: String], since erasures: Int) async -> String? {
+        guard !UserDataErasure.stops(url, askedAt: erasures) else { return nil }
+        return await reserve(url: url, body: body, headers: headers)
     }
 
     /// Write-ahead: persist the request BEFORE the network attempt and return the reservation id.

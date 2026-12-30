@@ -530,8 +530,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             if !ledger.pass.isEmpty { seen.insert("deleteUserData no reenvio") }
             if ledger.first.values.contains(.paused) { seen.insert("deleteUserData entre duas tentativas") }
             if ledger.first.values.contains(.posting(1)) { seen.insert("deleteUserData no primeiro envio") }
-            UserDataErasure.begin()
-            app.batcher.discardPending()
+            app.batcher.beginErasure()
             await PendingRetry.shared.clear()
             outBeforeErase = wire.posts
             for sale in ledger.queue.map(\.sale) + ledger.first.keys + ledger.pass { erased.insert(sales[sale].eventId ?? "?") }
@@ -1003,7 +1002,7 @@ final class PurchaseQueueTimingTests: XCTestCase {
         let server = self.server
         let batcher = EventBatcher()
         batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("apagada")], priority: .critical)
-        batcher.discardPending()
+        batcher.beginErasure()
         batcher.enqueue(name: "transaction", properties: ["tx_id": AnyCodable("depois")], priority: .critical)
         batcher.initialize(post: { _, body, _, _ in _ = await server.answer(body) }, contextProvider: { IngestContext() })
         let sent = await wait { await !self.server.arrived.isEmpty }

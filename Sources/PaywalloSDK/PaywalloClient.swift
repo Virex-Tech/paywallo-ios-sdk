@@ -629,8 +629,7 @@ public final class PaywalloClient {
         let distinctId = identityManager.getDistinctId()
         let deviceId = identityManager.getDeviceId()
         let api = distinctId.isEmpty ? nil : apiClient
-        UserDataErasure.begin()
-        eventBatcher.discardPending()
+        eventBatcher.beginErasure()
         // Starts first, so the request is on disk even if the app is killed before the answer.
         async let told: Void? = api?.deleteUserData(distinctId: distinctId, deviceId: deviceId)
         // Here because the identity erases nothing before the first `initialize()`.

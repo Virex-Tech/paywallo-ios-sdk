@@ -427,6 +427,27 @@ final class ApiClientQueueTests: XCTestCase {
         XCTAssertEqual(size, 0)
     }
 
+    /// The erase came while the envelope was being made, after `track()` and before the queue saw it.
+    func testEraseWhileTheEnvelopeIsMade_sendsAndKeepsNothing() async {
+        await clearPendingRetry()
+        for priority in [EventPriority.critical, .normal] {
+            var posts = 0
+            let deps = makeDeps { _, _, _ in posts += 1; return self.response(503) }
+            let batcher = EventBatcher()
+            batcher.initialize(
+                post: { await postWithQueue(deps: deps, url: $0, payload: $1, label: $2, priority: $3) },
+                contextProvider: { UserDataErasure.begin(); return IngestContext() }
+            )
+
+            await batcher.track(name: "transaction", properties: ["tx_id": AnyCodable("erased")], priority: priority)
+            await batcher.flush()
+
+            let size = await PendingRetry.shared.size()
+            XCTAssertEqual(posts, 0, "\(priority)")
+            XCTAssertEqual(size, 0)
+        }
+    }
+
     func testEraseRequest_keepsTryingAfterASecondErase() async {
         await clearPendingRetry()
         RetryTiming.sleep = { _ in

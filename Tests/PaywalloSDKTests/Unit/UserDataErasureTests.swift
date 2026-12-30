@@ -225,8 +225,10 @@ final class UserDataErasureTests: XCTestCase {
         XCTAssertEqual(EraseServer.requests(Self.ingest, with: "tx_erased").count, 0)
     }
 
-    /// Tracked on the line above the erase: it left as that person, or it does not leave.
-    func testASaleTrackedRightBeforeTheEraseNeverLeavesAsTheNextPerson() async throws {
+    /// Tracked on the line above the erase: it left as that person or it does not leave, and it never
+    /// waits on the disk for the next launch.
+    func testASaleTrackedRightBeforeTheEraseLeavesThenOrNever() async throws {
+        EraseServer.answer(Self.ingest, 503)
         var buyers: [String: String] = [:]
         for number in 0..<30 {
             buyers["tx_\(number)"] = client.getDistinctId()
@@ -236,6 +238,8 @@ final class UserDataErasureTests: XCTestCase {
         try await Task.sleep(nanoseconds: 200_000_000)
         for (tx, buyer) in buyers {
             for request in EraseServer.requests(Self.ingest, with: tx) { XCTAssertTrue(request.body.contains(buyer), tx) }
+            let left = await disk(tx)
+            XCTAssertEqual(left, [], tx)
         }
     }
 

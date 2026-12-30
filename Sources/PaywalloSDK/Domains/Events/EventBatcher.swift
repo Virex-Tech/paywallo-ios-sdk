@@ -97,20 +97,25 @@ open class EventBatcher: EventBatcherProtocol {
         }
     }
 
-    /// `deleteUserData()`: what waits here, for `initialize()` or for the next flush, may carry PII
-    /// and would leave under the identity of the next person.
-    func discardPending() {
+    /// Begins `deleteUserData()`: what waits here, for `initialize()` or for the next flush, may carry
+    /// PII and would leave under the identity of the next person. One step under the lock, so an
+    /// event of before is either swept here or refused by `hold()` and `buffer()`.
+    func beginErasure() {
         lock.lock()
         defer { lock.unlock() }
+        UserDataErasure.begin()
         held = []
         normalQueue = []
     }
 
     /// Decided under the lock that installs `post`, so an event is either held or sent. Comes
     /// before the observer, which sees the event once, when it leaves.
-    private func hold(_ name: String, _ properties: [String: AnyCodable], _ timestamp: TimeInterval?) -> Bool {
+    ///
+    /// True as well for an event of a person erased since: it is neither held nor sent.
+    private func hold(_ name: String, _ properties: [String: AnyCodable], _ timestamp: TimeInterval?, since erasures: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard UserDataErasure.count == erasures else { return true }
         guard disposed || post == nil else { return false }
         if held.count >= PaywalloConstants.pendingRetryMaxItems {
             // Outside the debug guard, as in PendingRetry: this is a real loss.
@@ -134,8 +139,9 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) async {
+        let erasures = UserDataErasure.asked.get() ?? UserDataErasure.count
         if priority == .critical {
-            if hold(name, properties, timestamp) { return }
+            if hold(name, properties, timestamp, since: erasures) { return }
         } else if isDisposed() {
             return
         }
@@ -174,11 +180,11 @@ open class EventBatcher: EventBatcherProtocol {
         )
 
         if priority == .critical {
-            await postBatch([event], label: "event_critical:\(event.name)", priority: .critical)
+            await postBatch([event], label: "event_critical:\(event.name)", priority: .critical, since: erasures)
             return
         }
 
-        if buffer(event) {
+        if buffer(event, since: erasures) {
             cancelFlushTask()
             await flushNormal()
             return
@@ -196,11 +202,12 @@ open class EventBatcher: EventBatcherProtocol {
         timestamp: TimeInterval? = nil
     ) {
         // Here and not only in `track()`: a `deleteUserData()` on the next line has to find it.
-        if priority == .critical, hold(name, properties, timestamp) { return }
         let erasures = UserDataErasure.count
+        if priority == .critical, hold(name, properties, timestamp, since: erasures) { return }
         Task { [weak self] in
-            guard UserDataErasure.count == erasures else { return }
-            await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
+            await UserDataErasure.asked.withValue(erasures) {
+                await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
+            }
         }
     }
 
@@ -214,9 +221,9 @@ open class EventBatcher: EventBatcherProtocol {
     }
 
     private func flushNormal() async {
-        let events = drainBuffer()
+        let (events, erasures) = drainBuffer()
         guard !events.isEmpty else { return }
-        await postBatch(events, label: "event_batch:\(events.count)", priority: .normal)
+        await postBatch(events, label: "event_batch:\(events.count)", priority: .normal, since: erasures)
     }
 
     private func scheduleFlush() {
@@ -241,9 +248,10 @@ open class EventBatcher: EventBatcherProtocol {
     }
 
     /// Buffers the event and reports whether the size trigger fired.
-    private func buffer(_ event: BatchEvent) -> Bool {
+    private func buffer(_ event: BatchEvent, since erasures: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
+        guard UserDataErasure.count == erasures else { return false }
         normalQueue.append(event)
         return normalQueue.count >= batchMaxSize
     }
@@ -254,12 +262,12 @@ open class EventBatcher: EventBatcherProtocol {
         return (post, contextProvider, distinctIdProvider)
     }
 
-    private func drainBuffer() -> [BatchEvent] {
+    private func drainBuffer() -> (events: [BatchEvent], erasures: Int) {
         lock.lock()
         defer { lock.unlock() }
         let events = normalQueue
         normalQueue.removeAll()
-        return events
+        return (events, UserDataErasure.count)
     }
 
     private func cancelFlushTask() {
@@ -281,7 +289,7 @@ open class EventBatcher: EventBatcherProtocol {
     /// Builds the envelope and hands the ENCODED bytes to `post`. Encoding here (and not
     /// downstream) is what lets `PendingRetry` persist and re-post the exact same bytes —
     /// the envelope is never rebuilt, re-wrapped or merged with another one.
-    private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority) async {
+    private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority, since erasures: Int) async {
         let wiring = currentWiring()
         guard let post = wiring.post else { return }
 
@@ -303,7 +311,9 @@ open class EventBatcher: EventBatcherProtocol {
             return
         }
 
-        await post(Self.v2BatchEndpoint, body, label, priority)
+        await UserDataErasure.asked.withValue(erasures) {
+            await post(Self.v2BatchEndpoint, body, label, priority)
+        }
     }
 
     // MARK: - Dispose
