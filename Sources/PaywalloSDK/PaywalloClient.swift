@@ -53,6 +53,9 @@ public final class PaywalloClient {
     // Populated during init if config.sessionFlags is set; nil means not resolved.
     private var sessionFlagsMap: [String: String?] = [:]
 
+    // why: replaced by tests, since StoreKit has no sandbox answer outside a store-signed build.
+    var detectStoreEnvironment: @Sendable () async -> Environment = { await StoreEnvironment.detect() }
+
     // Presenter handlers
     public typealias PaywallPresenterHandler = (PaywallConfig, [Product]) async -> PaywallResult
     public typealias CampaignPresenterHandler = (CampaignResponse, [Product]) async -> CampaignResult
@@ -175,7 +178,10 @@ public final class PaywalloClient {
     }
 
     private func doInit(_ config: PaywalloInitConfig) async throws {
-        let environment = config.environment ?? (debug ? .sandbox : .production)
+        var environment = config.environment ?? (debug ? .sandbox : .production)
+        if config.environment == nil && !debug {
+            environment = await detectStoreEnvironment()
+        }
 
         // 1. Network. The durable offline queue was REMOVED in 2.7.0 (incident 03/08/2026);
         // all that is left is a one-shot wipe of its three orphaned storage keys.
