@@ -248,8 +248,9 @@ public final class IAPService: @unchecked Sendable {
     #endif
 
     /// Emit → finish. The emit returns once the sale was delivered or is in `PendingRetry`, so an app
-    /// killed between the two still has it. Without a `distinctId` it was not emitted: it stays open,
-    /// and StoreKit hands it over again on the next launch. Without an emitter there is nothing to wait for.
+    /// killed between the two still has it. After a `fullReset()` it returns with the sale in memory,
+    /// waiting for the next `initialize()`. Without a `distinctId` nothing was emitted: the transaction
+    /// stays open, and StoreKit hands it over again on the next launch.
     ///
     /// Split out of `performStoreKitPurchase` (and parameterised on `finish`) so the
     /// ordering is testable without a real StoreKit transaction.
