@@ -513,7 +513,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             let service = app.service, store = self.store, erasures = UserDataErasure.count
             Task {
                 await UserDataErasure.asked.withValue(erasures) {
-                    await service.settle(purchase: Self.purchase(tx, product), amount: amount, currency: currency, paywallId: nil, variantId: nil) { await store.finish(tx) }
+                    await service.settle(purchase: Self.purchase(tx, product), amount: Decimal(string: "\(amount)")!, currency: currency, paywallId: nil, variantId: nil) { await store.finish(tx) }
                 }
             }
             // Waiting for the start, the event has to be there before the story goes on.

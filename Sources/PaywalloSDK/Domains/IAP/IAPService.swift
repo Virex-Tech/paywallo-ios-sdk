@@ -234,7 +234,7 @@ public final class IAPService: @unchecked Sendable {
             await UserDataErasure.asked.withValue(erasures) {
                 await self.settle(
                     purchase: purchase,
-                    amount: NSDecimalNumber(decimal: storeProduct.price).doubleValue,
+                    amount: storeProduct.price,
                     currency: storeProduct.priceFormatStyle.currencyCode,
                     paywallId: placement,
                     variantId: variantKey,
@@ -256,7 +256,7 @@ public final class IAPService: @unchecked Sendable {
     /// ordering is testable without a real StoreKit transaction.
     func settle(
         purchase: Purchase,
-        amount: Double,
+        amount: Decimal,
         currency: String,
         paywallId: String?,
         variantId: String?,
@@ -265,7 +265,8 @@ public final class IAPService: @unchecked Sendable {
         let emitted = await transactionEmitter?.trackTransactionCompleted(
             productId: purchase.productId,
             transactionId: purchase.transactionId,
-            amount: amount,
+            // Read from the text: `NSDecimalNumber.doubleValue` turns 59.99 into 59.989999999999995.
+            amount: Double(amount.description),
             currency: currency,
             paywallId: paywallId,
             variantId: variantId

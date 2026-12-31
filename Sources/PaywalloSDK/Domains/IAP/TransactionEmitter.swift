@@ -77,7 +77,7 @@ public final class TransactionEmitter {
     func trackTransactionCompleted(
         productId: String,
         transactionId: String,
-        amount: Double,
+        amount: Double?,
         currency: String,
         paywallId: String?,
         variantId: String?

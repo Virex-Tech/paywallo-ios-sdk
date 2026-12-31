@@ -24,7 +24,7 @@ private extension IAPService {
     func sell(_ id: String, _ product: String, _ amount: Double, _ currency: String, finish: @escaping () async -> Void) async {
         await settle(
             purchase: Purchase(productId: product, transactionId: id, transactionDate: 0, receipt: "jws", platform: .ios),
-            amount: amount, currency: currency, paywallId: "pw_1", variantId: "var_1", finish: finish
+            amount: Decimal(string: "\(amount)")!, currency: currency, paywallId: "pw_1", variantId: "var_1", finish: finish
         )
     }
 }
@@ -123,10 +123,10 @@ final class IAPValidationTests: XCTestCase {
         serve(200)
         var finished = 0
 
-        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") { finished += 1 }
+        await service.sell("txn_001", "com.test.pro", 59.99, "USD") { finished += 1 }
 
         XCTAssertEqual(requests(to: "/sdk/purchases/validate"), 0, "this route left the server and answers 404")
-        XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["completed txn_001 com.test.pro 19.9 BRL pw_1 var_1"])
+        XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["completed txn_001 com.test.pro 59.99 USD pw_1 var_1"])
         XCTAssertEqual(finished, 1)
         let pending = await PendingRetry.shared.snapshot()
         XCTAssertTrue(pending.isEmpty)
