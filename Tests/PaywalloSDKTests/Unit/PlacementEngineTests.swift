@@ -1181,6 +1181,34 @@ final class PlacementEngineTests: XCTestCase {
         )
     }
 
+    func testStoreAccessCountsSubscriptionsAndRegisteredProducts() async {
+        serve(config().replacingOccurrences(of: #""products":{"#, with: #"""
+            "products":{"p2":{"type":"non_consumable","appleProductId":"lifetime","entitlements":[]},
+            "p3":{"type":"consumable","appleProductId":"coins","entitlements":[]},
+            "p4":{"type":"consumable","appleProductId":"pass","entitlements":["pro"]},
+            """#))
+        let engine = makeEngine { $0.localProductIds = { ["ads.off"] } }
+        _ = await engine.waitForStart()
+        _ = await engine.runtime?.config.refresh()
+        guard let document = engine.runtime?.config.document else { return XCTFail("no config") }
+        let cases: [(id: String, renews: Bool, counts: Bool)] = [
+            ("ads.off", false, false),
+            ("unknown.month", true, true),
+            ("lifetime", false, true),
+            ("coins", false, false),
+            ("coins", true, false),
+            ("pass", false, true),
+            ("pro.month", true, true),
+        ]
+        for item in cases {
+            let purchase = StorePurchase(productId: item.id, isAutoRenewable: item.renews)
+            let counts = await engine.isSubscriberInStore { [purchase] }
+            XCTAssertEqual(counts, item.counts, "\(item.id) \(item.renews)")
+        }
+        let audience = await engine.subscription(document)
+        XCTAssertEqual(audience.status, .active, "the audience filter still counts an unregistered product")
+    }
+
     func testActiveConfirmedAfterTheExpiryHoldsForOneHour() {
         let expiry = Date(timeIntervalSince1970: 1_800_000_000)
         let remote = SubscriptionStatusResponse(

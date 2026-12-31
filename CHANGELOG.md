@@ -143,10 +143,16 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
   transação esperam até 10 s. A venda já está gravada quando a finalização começa.
 - Regras de navegação da página do paywall valem também no app compilado com Xcode 16 ou mais novo.
 - Depois de `fullReset()`, `hasActiveSubscription()` não responde mais pelo usuário anterior.
+- `hasActiveSubscription()` só perguntava ao servidor: quem assinou por RevenueCat ou Superwall
+  perdia o acesso ao migrar. Agora vale também a compra ativa na App Store. Compra única só conta
+  se o produto estiver cadastrado no painel. Vale para `requireSubscription` e `gateContent`.
+  `getSubscription()` continua trazendo só os detalhes do servidor.
 - Restaurar no paywall: vale qualquer assinatura ativa, ou compra única de um produto do paywall.
 - Prévia: link comum da página não sai do app, e o aviso espera o app ter uma janela.
 - Compra que a loja devolve como cancelada ou com erro e cobra em seguida (até 1 h) é
   registrada como do comprador, e o paywall aberto fecha como comprado.
+- Depois de cancelar, a compra do mesmo produto por outro SDK, sem o token da conta, não é mais
+  tomada como do paywall nem finalizada.
 - Tentativa sem resposta da loja vale 24 h (compra pendente segue com 30 dias).
 - O status "ativo" guardado sobrevive à reabertura do app, inclusive sem rede; um
   "sem assinatura" de uma abertura anterior não é usado como resposta. `deleteUserData()`

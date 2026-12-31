@@ -465,6 +465,14 @@ final class PlacementEngine {
         return snapshot
     }
 
+    /// The store's side of `subscription(_:)` alone, for who already heard "no" from the server.
+    func isSubscriberInStore(_ localPurchases: @escaping @Sendable () async -> [StorePurchase]) async -> Bool {
+        let local = DeadlineBox<[StorePurchase]>()
+        await withDeadline(timeoutMs: Self.subscriptionTimeoutMs) { local.value = await localPurchases() }
+        let products = runtime?.config.document?.products ?? [:]
+        return (local.value ?? []).contains { SubscriptionSnapshot.grantsAccess($0, products: products) }
+    }
+
     /// Identity, attributes and occurrences frozen until the end of the call.
     func takeSnapshot(
         _ config: PlacementConfigDocument,

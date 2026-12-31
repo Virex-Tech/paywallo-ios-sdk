@@ -1,5 +1,11 @@
 import Foundation
 
+/// A verified, active StoreKit transaction.
+struct StorePurchase: Equatable {
+    let productId: String
+    let isAutoRenewable: Bool
+}
+
 struct SubscriptionSnapshot: Equatable {
     enum Status: String {
         case active, inactive, unknown
@@ -29,16 +35,30 @@ struct SubscriptionSnapshot: Equatable {
         var snapshot = SubscriptionSnapshot()
         var subscriber = remoteActive
         for id in ids {
-            let product = products.values.first { $0.appleProductId == id }
-                // The other store's id only matters for a purchase reported by the server.
-                ?? products.values.first { $0.googleProductId == id }
-            let entitlements = product?.entitlements ?? []
-            snapshot.entitlements.formUnion(entitlements)
-            // An unmapped product counts as a subscriber; a plain consumable does not.
-            if product?.type != "consumable" || !entitlements.isEmpty { subscriber = true }
+            let product = product(id, in: products)
+            snapshot.entitlements.formUnion(product?.entitlements ?? [])
+            // An unmapped product counts as a subscriber.
+            if product.map(countsAsSubscriber) ?? true { subscriber = true }
         }
         snapshot.status = subscriber ? .active : (remote != nil && localProductIds != nil ? .inactive : .unknown)
         return snapshot
+    }
+
+    /// For access, not for audiences: an unmapped product counts only when the store calls it
+    /// a subscription, so a one-time "remove ads" sold elsewhere is not one.
+    static func grantsAccess(_ purchase: StorePurchase, products: [String: ConfigProduct]) -> Bool {
+        product(purchase.productId, in: products).map(countsAsSubscriber) ?? purchase.isAutoRenewable
+    }
+
+    private static func product(_ id: String, in products: [String: ConfigProduct]) -> ConfigProduct? {
+        products.values.first { $0.appleProductId == id }
+            // The other store's id only matters for a purchase reported by the server.
+            ?? products.values.first { $0.googleProductId == id }
+    }
+
+    /// A plain consumable does not make a subscriber.
+    private static func countsAsSubscriber(_ product: ConfigProduct) -> Bool {
+        product.type != "consumable" || !(product.entitlements ?? []).isEmpty
     }
 }
 

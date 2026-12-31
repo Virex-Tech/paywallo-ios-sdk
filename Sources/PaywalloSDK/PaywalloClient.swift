@@ -56,6 +56,17 @@ public final class PaywalloClient {
     // why: replaced by tests, since StoreKit has no sandbox answer outside a store-signed build.
     var detectStoreEnvironment: @Sendable () async -> Environment = { await StoreEnvironment.detect() }
 
+    /// The verified, active StoreKit transactions. Replaced in tests.
+    var localPurchases: @Sendable () async -> [StorePurchase] = {
+        guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
+        return await StoreKitManager.shared.getActiveEntitlements().map {
+            StorePurchase(
+                productId: $0.transaction.productID,
+                isAutoRenewable: $0.transaction.productType == .autoRenewable
+            )
+        }
+    }
+
     // Presenter handlers
     public typealias PaywallPresenterHandler = (PaywallConfig, [Product]) async -> PaywallResult
     public typealias CampaignPresenterHandler = (CampaignResponse, [Product]) async -> CampaignResult
@@ -724,9 +735,12 @@ public final class PaywalloClient {
 
     // MARK: - Subscription
 
+    /// The server's "yes", or an active purchase in the device's store: who subscribed through
+    /// another SDK is unknown to the server.
     public func hasActiveSubscription(forceRefresh: Bool = false) async -> Bool {
         let active = await subscriptionManager.hasActiveSubscription(forceRefresh: forceRefresh)
-        return active || testMode.subscription != nil
+        if active || testMode.subscription != nil { return true }
+        return await placementEngine.isSubscriberInStore(localPurchases)
     }
 
     public func getSubscription(forceRefresh: Bool = false) async -> Subscription? {
@@ -1232,10 +1246,8 @@ public final class PaywalloClient {
         dependencies.attribution = { [weak self] in self?.attributionTracker.get() }
         dependencies.deepLink = { DeferredDeepLinkStore.shared.get() }
         dependencies.updateProperties = { [weak self] in await self?.identityManager.updateProperties($0) }
-        dependencies.localProductIds = {
-            guard #available(iOS 15.0, macOS 12.0, *) else { return [] }
-            return await StoreKitManager.shared.getActiveEntitlements().map { $0.transaction.productID }
-        }
+        let localPurchases = localPurchases
+        dependencies.localProductIds = { await localPurchases().map(\.productId) }
         dependencies.remoteSubscription = { [weak self] in await self?.subscriptionManager.statusIfKnown() }
         dependencies.confirmSubscription = { [weak self] in
             // The preload may be asking already.

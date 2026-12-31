@@ -78,6 +78,12 @@ entregue uma vez no próximo toque no mesmo produto, seja quem for o usuário, s
 com `receipt` vazio. Tocar em comprar o que o usuário já tem (assinatura ativa ou produto
 vitalício) devolve `success: true` e `restored: true`: libere o acesso; não houve venda nova.
 
+`hasActiveSubscription()` vale o "sim" do servidor ou uma compra ativa na App Store do aparelho.
+Assim quem assinou por RevenueCat ou Superwall não perde o acesso ao migrar. Compra única só conta
+se o produto estiver cadastrado no painel. A loja só é consultada
+se o servidor não disser "sim", por até 2 s. `getSubscription()` e `getSubscriptionStatus()` trazem
+só os detalhes do servidor.
+
 A URL padrão da API é `https://serverjs.paywallo.com.br`.
 
 ## App Tracking Transparency

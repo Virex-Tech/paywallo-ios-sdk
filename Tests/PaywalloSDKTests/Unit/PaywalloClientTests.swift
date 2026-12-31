@@ -365,6 +365,105 @@ final class PaywalloClientTests: XCTestCase {
         }
     }
 
+    // MARK: - a subscription the store knows and the server does not
+
+    private final class StatusStub: URLProtocol {
+        static var active = false
+        static var failing = false
+
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func stopLoading() {}
+
+        override func startLoading() {
+            if Self.failing {
+                client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                return
+            }
+            let body = Data(#"{"data":{"has_active_subscription":\#(Self.active),"subscription":null}}"#.utf8)
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: [:])!
+            client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+            client?.urlProtocol(self, didLoad: body)
+            client?.urlProtocolDidFinishLoading(self)
+        }
+    }
+
+    /// `store` answers for StoreKit; the reads it got are returned.
+    private func ask(
+        serverActive: Bool = false,
+        serverFailing: Bool = false,
+        storeDelayNs: UInt64 = 0,
+        store: [StorePurchase]
+    ) async throws -> (active: Bool, storeReads: Int) {
+        let sleep = RetryTiming.sleep
+        RetryTiming.sleep = { _ in }
+        defer { RetryTiming.sleep = sleep }
+        let client = PaywalloClient.shared
+        try await client.initialize(PaywalloInitConfig(
+            appKey: "pk_test_store",
+            apiUrl: "http://127.0.0.1:1",
+            debug: false,
+            autoStartSession: false,
+            notifications: false
+        ))
+        StatusStub.active = serverActive
+        StatusStub.failing = serverFailing
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.protocolClasses = [StatusStub.self]
+        client.subscriptionManager.setApiClient(ApiClient(httpClient: HttpClient(
+            baseUrl: "https://api.test.com",
+            retryConfig: RetryConfig(maxRetries: 0),
+            session: URLSession(configuration: configuration)
+        ), appKey: "pk"))
+
+        let reads = DeadlineBox<Int>()
+        let real = client.localPurchases
+        defer { client.localPurchases = real }
+        client.localPurchases = {
+            reads.value = (reads.value ?? 0) + 1
+            if storeDelayNs > 0 { try? await Task.sleep(nanoseconds: storeDelayNs) }
+            return store
+        }
+        let active = await client.hasActiveSubscription(forceRefresh: true)
+        return (active, reads.value ?? 0)
+    }
+
+    func testStoreAccess_serverInactive_storeActive() async throws {
+        let answer = try await ask(store: [StorePurchase(productId: "rc.month", isAutoRenewable: true)])
+        XCTAssertTrue(answer.active)
+    }
+
+    func testStoreAccess_serverDown_storeActive() async throws {
+        let answer = try await ask(serverFailing: true, store: [StorePurchase(productId: "rc.month", isAutoRenewable: true)])
+        XCTAssertTrue(answer.active)
+    }
+
+    /// No config loaded: only what the store calls a subscription counts.
+    func testStoreAccess_oneTimePurchaseWithoutConfig() async throws {
+        let answer = try await ask(store: [StorePurchase(productId: "ads.off", isAutoRenewable: false)])
+        XCTAssertFalse(answer.active)
+    }
+
+    func testStoreAccess_bothInactive() async throws {
+        let answer = try await ask(store: [])
+        XCTAssertFalse(answer.active)
+        XCTAssertEqual(answer.storeReads, 1)
+    }
+
+    func testStoreAccess_storeThatDoesNotAnswerLeavesTheServerAnswer() async throws {
+        let started = Date()
+        let answer = try await ask(storeDelayNs: 10_000_000_000, store: [StorePurchase(productId: "rc.month", isAutoRenewable: true)])
+        XCTAssertFalse(answer.active)
+        XCTAssertEqual(answer.storeReads, 1)
+        XCTAssertLessThan(Date().timeIntervalSince(started), 8)
+    }
+
+    func testStoreAccess_serverActiveDoesNotAskTheStore() async throws {
+        let answer = try await ask(serverActive: true, store: [])
+        XCTAssertTrue(answer.active)
+        XCTAssertEqual(answer.storeReads, 0)
+    }
+
     // MARK: - reset does not crash before init
 
     func testReset_beforeInit_doesNotCrash() async {
