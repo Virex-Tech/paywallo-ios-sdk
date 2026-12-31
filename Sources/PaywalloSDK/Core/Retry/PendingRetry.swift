@@ -357,7 +357,11 @@ public actor PendingRetry {
         }
         // An item left on disk as in-flight means the app died mid-delivery. That is precisely
         // the case the write-ahead exists to recover, so it becomes eligible again.
-        for index in parsed.indices { parsed[index].inFlight = false }
+        for index in parsed.indices {
+            parsed[index].inFlight = false
+            // Left by 2.11.2 or older. The server no longer has the route, and a 404 is a dead letter.
+            if parsed[index].url == "/sdk/purchases/validate" { parsed[index].deadLetter = true }
+        }
         items = parsed
     }
 

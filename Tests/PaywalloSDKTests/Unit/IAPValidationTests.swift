@@ -1,3 +1,4 @@
+import StoreKit
 import XCTest
 @testable import PaywalloSDK
 
@@ -5,7 +6,7 @@ import XCTest
 
 private final class IAPSpyBatcher: EventBatcherProtocol {
     var calls: [(name: String, properties: [String: AnyCodable], priority: EventPriority)] = []
-    /// Shared ordering log so a test can assert emit-after-finish.
+    /// Shared ordering log so a test can assert finish-after-emit.
     var timeline: [String] = []
 
     func enqueue(name: String, properties: [String: AnyCodable], priority: EventPriority, timestamp: TimeInterval?) {
@@ -17,245 +18,192 @@ private final class IAPSpyBatcher: EventBatcherProtocol {
     func dispose() {}
 }
 
+/// The only lines that know how a version settles a sale: on 2.11.2 the same tests run with the body
+/// of this function calling `validateAndSettle`.
+private extension IAPService {
+    func sell(_ id: String, _ product: String, _ amount: Double, _ currency: String, finish: @escaping () async -> Void) async {
+        await settle(
+            purchase: Purchase(productId: product, transactionId: id, transactionDate: 0, receipt: "jws", platform: .ios),
+            amount: amount, currency: currency, paywallId: "pw_1", variantId: "var_1", finish: finish
+        )
+    }
+}
+
 // MARK: - Tests
 
+/// A purchase made through `IAPService`, whose old route `POST /sdk/purchases/validate` the server no
+/// longer has. The sale has to arrive as React Native sends it: `transaction {completed}`.
 final class IAPValidationTests: XCTestCase {
 
-    private var session: URLSession!
     private var apiClient: ApiClient!
+    private var batcher: EventBatcher!
     private var service: IAPService!
-    private var spy: IAPSpyBatcher!
-
-    private let body: [String: Any] = [
-        "platform": "ios",
-        "receipt_data": "jws_blob",
-        "product_id": "com.test.pro",
-        "transaction_id": "txn_001",
-        "price_local": 9.99,
-        "currency": "USD",
-        "country": "US",
-    ]
+    private var distinctId: String?
+    private var realSleep: ((Int) async -> Void)!
 
     override func setUp() async throws {
         try await super.setUp()
         MockURLProtocol.reset()
         await PendingRetry.shared.clear()
+        realSleep = RetryTiming.sleep
+        RetryTiming.sleep = { _ in }
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [MockURLProtocol.self]
-        session = URLSession(configuration: config)
-
         let httpClient = HttpClient(
             baseUrl: "https://api.test.com",
             timeout: 10,
             retryConfig: RetryConfig(maxRetries: 2, baseDelay: 0.0, maxDelay: 0.0),
             debug: false,
             globalHeaders: [:],
-            session: session
+            session: URLSession(configuration: config)
         )
-        apiClient = ApiClient(httpClient: httpClient, appKey: "pk_test_key", debug: false)
+        let api = ApiClient(httpClient: httpClient, appKey: "pk_test_key", debug: false)
+        apiClient = api
 
-        spy = IAPSpyBatcher()
-        service = IAPService(apiClient: apiClient, debug: false)
-        service.setTransactionEmitter(
-            TransactionEmitter(
-                batcher: spy,
-                productProvider: { _ in nil },
-                distinctIdProvider: { "distinct_1" },
-                debug: false
-            )
-        )
+        batcher = EventBatcher()
+        start()
+        distinctId = "distinct_1"
+        service = makeService(batcher)
     }
 
     override func tearDown() async throws {
+        RetryTiming.sleep = realSleep
         MockURLProtocol.reset()
         await PendingRetry.shared.clear()
         try await super.tearDown()
     }
 
-    // MARK: - classifyValidationError
+    private func start() {
+        batcher.initialize(
+            post: { [apiClient] in await apiClient!.postWithQueue(url: $0, payload: $1, label: $2, priority: $3) },
+            contextProvider: { IngestContext() },
+            distinctIdProvider: { "distinct_1" }
+        )
+    }
 
-    func testClassify_purchaseErrorWith4xx_isServer4xx() {
-        for status in [400, 401, 404, 408, 422, 429, 499] {
-            let error = PurchaseError(code: PurchaseErrorCode.validationFailed, message: "rejected", httpStatus: status)
-            XCTAssertEqual(service.classifyValidationError(error), .server4xx, "status \(status)")
+    /// No product is ever loaded: the price has to come from the purchase itself.
+    private func makeService(_ batcher: EventBatcherProtocol) -> IAPService {
+        let service = IAPService(apiClient: apiClient, debug: false)
+        service.setTransactionEmitter(TransactionEmitter(
+            batcher: batcher,
+            productProvider: { _ in nil },
+            distinctIdProvider: { [weak self] in self?.distinctId }
+        ))
+        return service
+    }
+
+    /// The server of today: the old route answers 404 and the events get `status`.
+    private func serve(_ status: Int) {
+        for _ in 0..<12 {
+            MockURLProtocol.enqueue { request in
+                let gone = request.url!.path.hasSuffix("/purchases/validate")
+                return (HTTPURLResponse(url: request.url!, statusCode: gone ? 404 : status, httpVersion: nil, headerFields: nil)!, Data("{}".utf8))
+            }
         }
     }
 
-    func testClassify_purchaseErrorWith5xx_isNetwork() {
-        let error = PurchaseError(code: PurchaseErrorCode.validationFailed, message: "boom", httpStatus: 503)
-        XCTAssertEqual(service.classifyValidationError(error), .network)
+    private func sales(in bodies: [Data]) -> [String] {
+        bodies.flatMap { body -> [String] in
+            let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            return (json?["events"] as? [[String: Any]] ?? []).map { event in
+                let sale = event["payload"] as? [String: Any] ?? [:]
+                return ["type", "tx_id", "product_id", "amount", "currency", "paywall_id", "variant_id"].map { "\(sale[$0] ?? "-")" }.joined(separator: " ")
+            }
+        }
     }
 
-    func testClassify_purchaseErrorWithoutStatus_isNetwork() {
-        let error = PurchaseErrorFactory.create(PurchaseErrorCode.validationFailed)
-        XCTAssertEqual(service.classifyValidationError(error), .network)
+    private func requests(to path: String) -> Int {
+        MockURLProtocol.capturedRequests.filter { $0.url?.path.hasSuffix(path) == true }.count
     }
 
-    func testClassify_nonPurchaseError_isNetwork() {
-        XCTAssertEqual(service.classifyValidationError(URLError(.notConnectedToInternet)), .network)
-    }
+    // MARK: - The route that no longer exists
 
-    // MARK: - Emission order
+    func testSale_arrivesOnceWithItsPrice_andNothingIsAskedOfTheOldRoute() async {
+        serve(200)
+        var finished = 0
 
-    func testValidateAndSettle_emitsCompletedOnlyAfterServerAcceptsAndTransactionFinishes() async {
-        MockURLProtocol.enqueueJSON(["data": ["valid": true]], statusCode: 200)
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") { finished += 1 }
 
-        await service.validateAndSettle(
-            body: body,
-            productId: "com.test.pro",
-            transactionId: "txn_001",
-            paywallId: "pw_1",
-            variantId: "var_1",
-            finish: { [spy] in spy?.timeline.append("finish") }
-        )
-
-        XCTAssertEqual(spy.timeline, ["finish", "emit:transaction"])
-        XCTAssertEqual(spy.calls.first?.properties["tx_id"]?.value as? String, "txn_001")
-    }
-
-    func testValidateAndSettle_serverSaysInvalid_finishesWithoutEmitting() async {
-        MockURLProtocol.enqueueJSON(["data": ["valid": false]], statusCode: 200)
-
-        await service.validateAndSettle(
-            body: body,
-            productId: "com.test.pro",
-            transactionId: "txn_001",
-            paywallId: nil,
-            variantId: nil,
-            finish: { [spy] in spy?.timeline.append("finish") }
-        )
-
-        XCTAssertEqual(spy.timeline, ["finish"])
-        XCTAssertTrue(spy.calls.isEmpty)
-    }
-
-    /// A rejected purchase: 3 validation attempts (3s apart), then the receipt is dropped —
-    /// 3 requests in total, no persisted retry, and no `transaction {completed}` anywhere.
-    ///
-    /// A 4th request would mean the 4xx was misread as transient. That is what happened while
-    /// `validatePurchase` let a 4xx surface as an untyped decode failure: the status was lost,
-    /// `classifyValidationError` fell through to `.network`, and a receipt that can never
-    /// validate was posted again.
-    func testValidateAndSettle_rejectedPurchase_retriesThreeTimesThenDrops() async {
-        for _ in 0..<8 { MockURLProtocol.enqueueResponse(statusCode: 400, data: Data("{}".utf8)) }
-
-        await service.validateAndSettle(
-            body: body,
-            productId: "com.test.pro",
-            transactionId: "txn_001",
-            paywallId: nil,
-            variantId: nil,
-            finish: { [spy] in spy?.timeline.append("finish") }
-        )
-
-        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 3,
-                       "4xx é permanente: 3 tentativas e para — sem o post extra do enqueue")
-        XCTAssertEqual(spy.timeline, ["finish"],
-                       "a transação precisa ser finalizada, senão a StoreKit reentrega para sempre")
-        XCTAssertTrue(spy.calls.isEmpty, "a purchase the server rejected must not produce a revenue row")
-    }
-
-    // MARK: - enqueueValidationRetry
-
-    func testEnqueueValidationRetry_success_persistsNothing() async {
-        MockURLProtocol.enqueueResponse(statusCode: 200)
-
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
+        XCTAssertEqual(requests(to: "/sdk/purchases/validate"), 0, "this route left the server and answers 404")
+        XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["completed txn_001 com.test.pro 19.9 BRL pw_1 var_1"])
+        XCTAssertEqual(finished, 1)
         let pending = await PendingRetry.shared.snapshot()
         XCTAssertTrue(pending.isEmpty)
     }
 
-    func testEnqueueValidationRetry_permanent4xx_dropsTheReceipt() async {
-        MockURLProtocol.enqueueResponse(statusCode: 400)
+    /// Killed right after StoreKit closes the transaction, the app still has the sale to send.
+    func testSale_withTheServerDown_isOnDiskBeforeItIsFinished() async {
+        serve(503)
+        var onDisk: [String] = []
 
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
+        await service.sell("txn_001", "com.test.pro", 4.5, "EUR") { [self] in
+            onDisk = sales(in: await PendingRetry.shared.snapshot().map(\.body))
+        }
 
-        let pending = await PendingRetry.shared.snapshot()
-        XCTAssertTrue(pending.isEmpty, "an invalid receipt cannot be fixed by retrying")
+        XCTAssertEqual(onDisk, ["completed txn_001 com.test.pro 4.5 EUR pw_1 var_1"])
+        XCTAssertEqual(requests(to: "/sdk/purchases/validate"), 0)
     }
 
-    func testEnqueueValidationRetry_429_isPersisted() async {
-        // HttpClient exhausts its own retries and RETURNS the 429 — it does not throw.
-        for _ in 0..<3 { MockURLProtocol.enqueueResponse(statusCode: 429) }
+    /// `fullReset()` with the store sheet open: the sale waits and leaves with the next `initialize()`.
+    func testSale_duringAFullReset_leavesWithTheNextStart() async throws {
+        serve(200)
+        batcher.dispose()
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") {}
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 0)
 
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
-        let pending = await PendingRetry.shared.snapshot()
-        XCTAssertEqual(pending.count, 1)
+        start()
+        for _ in 0..<500 where requests(to: "/sdk/ingest/batch") == 0 { try await Task.sleep(nanoseconds: 2_000_000) }
+        XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["completed txn_001 com.test.pro 19.9 BRL pw_1 var_1"])
     }
 
-    func testEnqueueValidationRetry_5xx_isPersisted() async {
-        for _ in 0..<3 { MockURLProtocol.enqueueResponse(statusCode: 503) }
+    // MARK: - Order and what is not a sale
 
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
-        let pending = await PendingRetry.shared.snapshot()
-        XCTAssertEqual(pending.count, 1)
+    func testSettle_emitsBeforeItFinishes() async {
+        let spy = IAPSpyBatcher()
+        await makeService(spy).sell("txn_001", "com.test.pro", 19.9, "BRL") { spy.timeline.append("finish") }
+        XCTAssertEqual(spy.timeline, ["emit:transaction", "finish"])
+        XCTAssertEqual(spy.calls.first?.priority, .critical)
     }
 
-    func testEnqueueValidationRetry_networkFailure_isPersisted() async {
-        for _ in 0..<3 { MockURLProtocol.enqueueError(URLError(.notConnectedToInternet)) }
-
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
-        let pending = await PendingRetry.shared.snapshot()
-        XCTAssertEqual(pending.count, 1)
+    func testSettle_withoutADistinctId_leavesTheTransactionOpen() async {
+        distinctId = ""
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") { XCTFail("StoreKit has to deliver it again") }
+        XCTAssertTrue(MockURLProtocol.capturedRequests.isEmpty)
     }
 
-    func testEnqueueValidationRetry_persistsPathHeadersAndUnwrappedBody() async {
-        for _ in 0..<3 { MockURLProtocol.enqueueResponse(statusCode: 503) }
+    /// The app never asked for tracking: open, a consumable could not be bought twice.
+    func testSettle_withoutAnEmitter_finishes() async {
+        var finished = 0
+        await IAPService(apiClient: apiClient).sell("txn_001", "com.test.pro", 19.9, "BRL") { finished += 1 }
+        XCTAssertEqual(finished, 1)
+    }
 
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
-        let pending = await PendingRetry.shared.snapshot()
-        guard let item = pending.first else { return XCTFail("nothing persisted") }
-
-        XCTAssertEqual(item.url, "/sdk/purchases/validate")
-        XCTAssertEqual(item.headers, ["X-App-Key": "pk_test_key"])
-
-        // The body is re-posted byte-for-byte: a complete validation request, never
-        // re-wrapped into an envelope (incident 03/08/2026).
-        let decoded = try? JSONSerialization.jsonObject(with: item.body) as? [String: Any]
-        XCTAssertEqual(decoded?["transaction_id"] as? String, "txn_001")
-        XCTAssertEqual(decoded?["receipt_data"] as? String, "jws_blob")
-        XCTAssertEqual(decoded?["product_id"] as? String, "com.test.pro")
-        XCTAssertNil(decoded?["events"])
+    func testUnverifiedTransaction_isAPurchaseErrorAndNotASale() throws {
+        XCTAssertEqual(try StoreKitManager.verified(.verified("signed")), "signed")
+        XCTAssertThrowsError(try StoreKitManager.verified(VerificationResult.unverified("signed", .invalidSignature))) { error in
+            XCTAssertEqual((error as? PurchaseError)?.code, PurchaseErrorCode.validationFailed)
+            XCTAssertEqual((error as? PurchaseError)?.userCancelled, false)
+        }
     }
 
     // MARK: - deleteUserData()
 
-    /// The person was erased between two attempts: neither the receipt nor its copy for later leaves.
-    func testValidateAndSettle_erasedInTheMiddle_sendsAndKeepsNothing() async {
+    /// Erased between two attempts: the sale neither leaves nor stays, and closed it is not redelivered
+    /// under the name of the next person.
+    func testSettle_erasedInTheMiddle_sendsAndKeepsNothing() async {
         MockURLProtocol.enqueue { _ in
             UserDataErasure.begin()
             throw URLError(.networkConnectionLost)
         }
+        var finished = 0
 
-        await service.validateAndSettle(
-            body: body, productId: "com.test.pro", transactionId: "txn_001", paywallId: nil, variantId: nil,
-            finish: { XCTFail("StoreKit still has to redeliver it") }
-        )
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") { finished += 1 }
 
         let pending = await PendingRetry.shared.snapshot()
         XCTAssertEqual(MockURLProtocol.capturedRequests.count, 1)
         XCTAssertTrue(pending.isEmpty)
-        XCTAssertTrue(spy.calls.isEmpty)
-    }
-
-    func testEnqueueValidationRetry_erasedDuringTheLastAttempt_isNotPersisted() async {
-        for _ in 0..<2 { MockURLProtocol.enqueueResponse(statusCode: 503) }
-        MockURLProtocol.enqueue { _ in
-            UserDataErasure.begin()
-            throw URLError(.networkConnectionLost)
-        }
-
-        await service.enqueueValidationRetry(body: body, transactionId: "txn_001")
-
-        let pending = await PendingRetry.shared.snapshot()
-        XCTAssertEqual(MockURLProtocol.capturedRequests.count, 3)
-        XCTAssertTrue(pending.isEmpty)
+        XCTAssertEqual(finished, 1)
     }
 
     func testEnrichInstall_erasedDuringTheLastAttempt_isNotPersisted() async {

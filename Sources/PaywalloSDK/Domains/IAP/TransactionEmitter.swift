@@ -55,7 +55,7 @@ public final class TransactionEmitter {
 
     // MARK: - Transaction Completed
 
-    /// Emits `transaction {type: "completed"}` after a server-validated purchase.
+    /// Emits `transaction {type: "completed"}` after a purchase Apple verified.
     /// The transaction key is `tx_id` — the server dedupes on it, `transaction_id` is
     /// silently ignored. `amount` only ships when > 0, so a product with no price does
     /// not inject a bogus `amount: 0` revenue row.
@@ -67,9 +67,38 @@ public final class TransactionEmitter {
         paywallId: String? = nil,
         variantId: String? = nil
     ) {
+        guard let props = completed(productId, transactionId, amount, currency, paywallId, variantId) else { return }
+        batcher.enqueue(name: "transaction", properties: props, priority: .critical, timestamp: nil)
+        log("emitted transaction completed: \(productId) tx=\(transactionId)")
+    }
+
+    /// The same event, returning once it was delivered or is in `PendingRetry`. False when there is no
+    /// `distinctId` and nothing was emitted.
+    func trackTransactionCompleted(
+        productId: String,
+        transactionId: String,
+        amount: Double,
+        currency: String,
+        paywallId: String?,
+        variantId: String?
+    ) async -> Bool {
+        guard let props = completed(productId, transactionId, amount, currency, paywallId, variantId) else { return false }
+        await batcher.track(name: "transaction", properties: props, priority: .critical, timestamp: nil)
+        log("tracked transaction completed: \(productId) tx=\(transactionId)")
+        return true
+    }
+
+    private func completed(
+        _ productId: String,
+        _ transactionId: String,
+        _ amount: Double?,
+        _ currency: String?,
+        _ paywallId: String?,
+        _ variantId: String?
+    ) -> [String: AnyCodable]? {
         guard let distinctId = distinctId(), !distinctId.isEmpty else {
             log("transaction completed skipped (no distinctId)")
-            return
+            return nil
         }
 
         let product = productProvider(productId)
@@ -90,9 +119,7 @@ public final class TransactionEmitter {
         if let variantId = variantId {
             props["variant_id"] = AnyCodable(variantId)
         }
-
-        batcher.enqueue(name: "transaction", properties: props, priority: .critical, timestamp: nil)
-        log("emitted transaction completed: \(productId) tx=\(transactionId)")
+        return props
     }
 
     // MARK: - Transaction Failed

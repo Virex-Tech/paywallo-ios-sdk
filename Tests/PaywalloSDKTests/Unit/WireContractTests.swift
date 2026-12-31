@@ -881,9 +881,9 @@ final class WireContractTests: XCTestCase {
     }
 
     func testConstants_sdkVersion() {
-        // Wire-contract: version 2.11.2 (a 2.9.1 passou a mandar external_user_id no identify).
-        XCTAssertEqual(PaywalloConstants.sdkVersion, "2.11.2",
-                       "DESVIO: sdkVersion diverge do wire-contract (esperado 2.11.2)")
+        // Wire-contract: version 2.11.3 (a 2.9.1 passou a mandar external_user_id no identify).
+        XCTAssertEqual(PaywalloConstants.sdkVersion, "2.11.3",
+                       "DESVIO: sdkVersion diverge do wire-contract (esperado 2.11.3)")
     }
 
     func testConstants_sdkPlatform() {

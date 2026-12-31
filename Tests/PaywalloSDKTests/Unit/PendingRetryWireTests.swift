@@ -272,6 +272,31 @@ final class PendingRetryWireTests: XCTestCase {
         }
     }
 
+    /// A 2.11.2 guardava aqui a validação que falhou. A rota saiu do servidor: o item não sai para a
+    /// rede, continua no disco e não segura a venda que veio depois dele.
+    func testAValidationLeftByAnOlderVersionStaysOnDiskAndIsNotSent() async throws {
+        NetworkMonitor.shared.initialize()
+        try await waitUntilOnline()
+        let items = [("velha", "/sdk/purchases/validate"), ("venda", "/sdk/ingest/batch")].map {
+            PendingItem(id: $0.0, url: $0.1, body: Data($0.0.utf8), headers: [:], attempts: 0, nextAt: 0, inFlight: true, deadLetter: nil)
+        }
+        _ = storage.set(storageKey, value: String(data: try JSONEncoder().encode(items), encoding: .utf8)!)
+
+        let posted = PostedBodies()
+        let retry = makeRetry()
+        await retry.setPosterForTesting { url, body, headers in
+            await posted.record(url: url, body: body, headers: headers)
+            return (ok: true, status: 200)
+        }
+        await retry.process()
+
+        let sent = await posted.all.map(\.url), left = await makeRetry().snapshot()
+        XCTAssertEqual(sent, ["/sdk/ingest/batch"])
+        XCTAssertEqual(left.map(\.id), ["velha"])
+        XCTAssertEqual(left.first?.deadLetter, true)
+        XCTAssertEqual(left.first?.body, Data("velha".utf8))
+    }
+
     /// Espera uma condição assíncrona virar verdadeira, com deadline.
     private func waitUntil(
         timeout: TimeInterval = 3,

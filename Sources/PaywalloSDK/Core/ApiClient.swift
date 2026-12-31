@@ -1,7 +1,7 @@
 import Foundation
 
 /// Server V2 response envelope: `{ data: T, meta: { version, request_id, timestamp } }`.
-/// Used by /sdk/purchases/validate, /sdk/purchases/status and other V2 endpoints.
+/// Used by /sdk/purchases/status and other V2 endpoints.
 struct V2Envelope<T: Decodable>: Decodable {
     let data: T
 }
@@ -481,6 +481,7 @@ public final class ApiClient {
 
     // MARK: - Purchases
 
+    @available(*, deprecated, message: "The server no longer has this route and answers 404. IAPService.purchase() reports the sale by itself.")
     public func validatePurchase(_ body: [String: Any]) async throws -> ValidatePurchaseResponse {
         let jsonData = try JSONSerialization.data(withJSONObject: body)
         let options = RequestOptions(method: "POST", body: jsonData)

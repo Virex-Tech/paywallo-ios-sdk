@@ -17,7 +17,7 @@ No `Package.swift`:
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.11.2")
+    .package(url: "https://github.com/Virex-Tech/paywallo-ios-sdk.git", from: "2.11.3")
 ]
 ```
 
@@ -30,7 +30,7 @@ import PaywalloSDK
 ## Recursos
 
 - **Paywalls & campanhas** — apresentação, preload e placements
-- **Assinaturas & IAP** — compra, validação server-side, restore, status
+- **Assinaturas & IAP** — compra, restore, status
 - **Analytics** — 7 famílias de eventos canônicas; evento posta direto, com retry durável só para os críticos
 - **Atribuição** — deferred match com retry, SKAdNetwork, bridges Meta/Superwall
 - **Identidade** — identify, install tracking com classificação, LGPD/GDPR erase
@@ -87,7 +87,7 @@ Nenhuma é dependência obrigatória — o SDK funciona sem elas.
 
 ## Versão
 
-Esta distribuição está na versão **2.11.2**, da linha 2.11 do SDK Paywallo; o número de correção pode diferir do usado em Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
+Esta distribuição está na versão **2.11.3**, da linha 2.11 do SDK Paywallo; o número de correção pode diferir do usado em Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
 
 Histórico de mudanças em [CHANGELOG.md](CHANGELOG.md).
 

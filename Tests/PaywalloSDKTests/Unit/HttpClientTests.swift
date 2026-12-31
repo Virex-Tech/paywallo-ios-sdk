@@ -538,7 +538,7 @@ final class HttpClientTests: XCTestCase {
 
 /// URLProtocol receives httpBody as nil (URLSession converts it to httpBodyStream).
 /// This helper reads the body from whichever slot is populated.
-private func bodyData(from request: URLRequest?) -> Data? {
+func bodyData(from request: URLRequest?) -> Data? {
     guard let request else { return nil }
     if let data = request.httpBody { return data }
     guard let stream = request.httpBodyStream else { return nil }

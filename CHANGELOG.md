@@ -9,6 +9,26 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
+## [2.11.3] - 2026-12-31
+
+### Corrigido
+
+- **`fullReset()` no meio de um reenvio apagava as compras à espera**: a resposta que ainda ia chegar gravava uma lista vazia por cima do disco. A fila agora atravessa o `fullReset()`, e o reenvio cortado por ele, ou pela queda da rede, não gasta tentativa.
+- **Fila parada depois de `fullReset()` e novo `initialize()`**: o SDK reusava um vigia de rede já cancelado e seguia "sem rede" até o app fechar. Cada início agora tem o seu.
+- **Compra pelo `IAPService` não chegava ao painel**: o SDK esperava a resposta de `POST /sdk/purchases/validate`, rota que saiu do servidor em 24/09, e com o 404 fechava a transação sem mandar o evento da venda. Agora a transação verificada pela Apple é a prova, como no React Native: `purchase()` manda o evento `transaction` com o preço e a moeda da loja e depois fecha a transação. Validação que a 2.11.2 deixou na fila fica no disco e não é mais enviada.
+- **Evento crítico antes do `initialize()`**, ou entre o `fullReset()` e o novo início, era descartado. Agora espera na memória (até 50) e sai no início.
+- **`deleteUserData()`** agora também para os envios da pessoa apagada que ainda estavam por sair, descarta os eventos dela que esperavam o lote e troca a identidade sem esperar o servidor.
+
+### Alterado
+
+- `IAPService.purchase()` devolve erro (`VALIDATION_FAILED`) quando a Apple não consegue verificar a transação; antes devolvia sucesso. A transação não é fechada.
+- `IAPService.restore()` devolve todas as compras ativas verificadas pela Apple, sem consultar o servidor; com a rota fora do ar, devolvia lista vazia.
+- `ApiClient.validatePurchase` e `ValidationFailureKind` estão obsoletos: compilam, com aviso.
+
+### Precisa agir?
+
+**Não** — atualize o pacote e gere um build novo. Se o seu app chama `ApiClient.validatePurchase`, tire a chamada: o servidor responde 404.
+
 ## [2.11.2] - 2026-12-29
 
 ### Corrigido

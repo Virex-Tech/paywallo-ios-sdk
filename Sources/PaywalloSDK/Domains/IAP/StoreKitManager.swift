@@ -68,21 +68,29 @@ public final class StoreKitManager: @unchecked Sendable {
 
         switch result {
         case .success(let verificationResult):
-            let jws = verificationResult.jwsRepresentation
-            switch verificationResult {
-            case .verified(let transaction):
-                log("Purchase verified: txn \(transaction.id)")
-                return (transaction, jws)
-            case .unverified(let transaction, let error):
-                log("Purchase unverified: \(error.localizedDescription)")
-                return (transaction, jws)
-            }
+            let transaction = try Self.verified(verificationResult)
+            log("Purchase verified: txn \(transaction.id)")
+            return (transaction, verificationResult.jwsRepresentation)
         case .userCancelled:
             throw PurchaseErrorFactory.create(PurchaseErrorCode.userCancelled)
         case .pending:
             throw PurchaseErrorFactory.create(PurchaseErrorCode.pendingPurchase)
         @unknown default:
             throw PurchaseErrorFactory.create(PurchaseErrorCode.purchaseFailed)
+        }
+    }
+
+    /// Nobody judges the receipt after this point, so what Apple could not verify is not a sale. It
+    /// stays unfinished.
+    static func verified<Signed>(_ result: VerificationResult<Signed>) throws -> Signed {
+        switch result {
+        case .verified(let signed):
+            return signed
+        case .unverified(_, let error):
+            throw PurchaseErrorFactory.create(
+                PurchaseErrorCode.validationFailed,
+                message: "Transaction verification failed: \(error.localizedDescription)"
+            )
         }
     }
 
@@ -107,7 +115,7 @@ public final class StoreKitManager: @unchecked Sendable {
 
     /// Active entitlements paired with their JWS representation.
     ///
-    /// `restore()` needs the signed payload as `receipt_data` and `StoreKit.Transaction`
+    /// `restore()` returns the signed payload as `receipt` and `StoreKit.Transaction`
     /// alone does not carry it — only the enclosing `VerificationResult` does.
     public func getActiveEntitlements() async -> [PurchaseOutcome] {
         var entitlements: [PurchaseOutcome] = []
