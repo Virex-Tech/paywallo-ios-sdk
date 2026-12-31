@@ -339,6 +339,9 @@ final class PurchaseLedger: @unchecked Sendable {
         ]
         return open.compactMap { slot, intent, window in
             guard let intent, Self.canAnswer(intent, within: min(window, longest), purchaseDate, token) else { return nil }
+            // After a cancel or an error the same product may be bought through another SDK:
+            // only the token we sent, when we sent one, tells the late charge is ours.
+            guard slot != "failed" || token == Self.accountToken(for: intent.distinctId) else { return nil }
             return ("\(slot):\(productId)", intent)
         }
     }

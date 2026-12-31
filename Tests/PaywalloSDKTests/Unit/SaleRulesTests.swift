@@ -388,6 +388,50 @@ final class SaleRulesTests: XCTestCase {
         XCTAssertEqual(finished.value, 1)
     }
 
+    /// Cancelled on our paywall, bought through another SDK right after, which sends no token.
+    func testAfterACancelAPurchaseWithoutOurTokenIsNotOurs() async {
+        open(daysAgo: 0, buyer: UUID().uuidString)
+        ledger.markFailed("p")
+        var approved: [String] = []
+        let stop = service.onPurchaseApproved { productId, _ in approved.append(productId) }
+        defer { stop() }
+
+        await service.settleRestored(delivery("t1"))
+        XCTAssertEqual(spy.sent, [], "restoring emits only what is ours")
+        await service.process(delivery("t1"))
+
+        // Recorded as any transaction started elsewhere, and left open for who started it.
+        XCTAssertEqual(spy.sent, ["t1:completed:current"])
+        XCTAssertNil(spy.last?["paywall_id"])
+        XCTAssertEqual(finished.value, 0)
+        XCTAssertFalse(ledger.isOwned("t1"))
+        XCTAssertTrue(approved.isEmpty)
+    }
+
+    func testCancelledThenChargedWithOurTokenIsOursOnce() async {
+        let token = UUID()
+        ledger.recordIntent("p", distinctId: token.uuidString, paywallId: "pw")
+        ledger.markFailed("p")
+
+        await service.process(delivery("t1", token: token))
+        await service.process(delivery("t1", token: token))
+
+        XCTAssertEqual(spy.sent, ["t1:completed:\(token.uuidString)"])
+        XCTAssertEqual(spy.last?["paywall_id"]?.value as? String, "pw")
+        XCTAssertTrue(ledger.isOwned("t1"))
+    }
+
+    /// An Ask to Buy approval has been reported to arrive without the token.
+    func testAnApprovalWithoutATokenStillAnswersThePendingPurchase() async {
+        let buyer = UUID().uuidString
+        open(daysAgo: 1, pending: true, buyer: buyer)
+
+        await service.process(delivery("t1"))
+
+        XCTAssertEqual(spy.sent, ["t1:completed:\(buyer)"])
+        XCTAssertEqual(finished.value, 1)
+    }
+
     func testACancelledAttemptIsForgottenAfterAnHour() async {
         open(daysAgo: 2.0 / 24)
         ledger.markFailed("p")
