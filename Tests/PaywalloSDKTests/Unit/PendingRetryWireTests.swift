@@ -272,9 +272,9 @@ final class PendingRetryWireTests: XCTestCase {
         }
     }
 
-    /// A 2.11.2 guardava aqui a validação que falhou. A rota saiu do servidor: o item não sai para a
-    /// rede, continua no disco e não segura a venda que veio depois dele.
-    func testAValidationLeftByAnOlderVersionStaysOnDiskAndIsNotSent() async throws {
+    /// A 2.11.2 guardava aqui a validação que falhou, e a rota saiu do servidor. A que não dá para ler
+    /// como venda não sai para a rede, continua no disco e não segura a venda que veio depois dela.
+    func testAnUnreadableValidationStaysOnDiskAndIsNotSent() async throws {
         NetworkMonitor.shared.initialize()
         try await waitUntilOnline()
         let items = [("velha", "/sdk/purchases/validate"), ("venda", "/sdk/ingest/batch")].map {

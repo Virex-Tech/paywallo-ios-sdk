@@ -16,6 +16,24 @@ public struct TransactionUpdate {
     public let productId: String
     public let updateType: TransactionUpdateType
     public let transactionDate: Date
+    /// What Apple charged, read from the transaction: the product may not be loaded.
+    let price: StorePrice
+}
+
+/// What the App Store recorded in a transaction.
+struct StorePrice {
+    /// Nil when this transaction does not say.
+    var amount: Double?
+    var currency: String?
+    /// The person paid nothing yet.
+    var isFreeTrial = false
+
+    init(amount: Decimal?, currency: String?, isFreeTrial: Bool = false) {
+        // Read from the text: `NSDecimalNumber.doubleValue` turns 59.99 into 59.989999999999995.
+        self.amount = amount.flatMap { Double($0.description) }
+        self.currency = currency
+        self.isFreeTrial = isFreeTrial
+    }
 }
 
 // MARK: - StoreKitManager
@@ -177,7 +195,24 @@ public final class StoreKitManager: @unchecked Sendable {
             transactionId: String(transaction.id),
             productId: transaction.productID,
             updateType: updateType,
-            transactionDate: transaction.purchaseDate
+            transactionDate: transaction.purchaseDate,
+            price: Self.price(of: transaction)
+        )
+    }
+
+    /// The price of the day of the purchase, with the offer applied. Both fields come in the signed
+    /// transaction since iOS 15.
+    static func price(of transaction: StoreKit.Transaction) -> StorePrice {
+        let currency: String?
+        if #available(iOS 16.0, macOS 13.0, *) {
+            currency = transaction.currency?.identifier
+        } else {
+            currency = transaction.currencyCode
+        }
+        return StorePrice(
+            amount: transaction.price,
+            currency: currency,
+            isFreeTrial: transaction.offerPaymentModeStringRepresentation == "FREE_TRIAL"
         )
     }
 

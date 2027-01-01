@@ -50,12 +50,13 @@ public final class IAPService: @unchecked Sendable {
         if #available(iOS 15.0, macOS 12.0, *) {
             StoreKitManager.shared.configure(
                 onTransactionUpdate: { [weak self] update in
-                    // amount/currency are absent from StoreKit updates — the emitter
-                    // fills them in from the product cache.
+                    let isTrial = update.updateType == .renewed && update.price.isFreeTrial
                     self?.transactionEmitter?.emitTransactionUpdate(
-                        type: update.updateType.rawValue,
+                        type: isTrial ? "trial_started" : update.updateType.rawValue,
                         productId: update.productId,
-                        transactionId: update.transactionId
+                        transactionId: update.transactionId,
+                        amount: update.price.amount,
+                        currency: update.price.currency
                     )
                 },
                 debug: debug
@@ -131,7 +132,7 @@ public final class IAPService: @unchecked Sendable {
     /// 1. Guard against concurrent purchases
     /// 2. Invoke StoreKit purchase
     /// 3. Resolve success immediately: a transaction Apple verified is the proof of purchase
-    /// 4. Emit `transaction {completed}`, then finish the transaction
+    /// 4. Emit `transaction {completed}` (`trial_started` for a free trial), then finish the transaction
     public func purchase(
         productId: String,
         distinctId: String?,
@@ -200,6 +201,10 @@ public final class IAPService: @unchecked Sendable {
             return PurchaseResult(success: false, error: error)
         }
 
+        // Who opens the sheet is who buys, even if the user changes while it is open.
+        let buyer = transactionEmitter?.currentPerson()
+        let erasuresBefore = UserDataErasure.count
+
         // Perform StoreKit purchase
         let transaction: StoreKit.Transaction
         let jwsRepresentation: String
@@ -230,12 +235,18 @@ public final class IAPService: @unchecked Sendable {
 
         // Taken here, and not in the task: a `deleteUserData()` on the app's next line covers this sale.
         let erasures = UserDataErasure.count
-        Task {
+        // The transaction knows what was charged, with the offer applied; the product, only its full price.
+        var price = StoreKitManager.price(of: transaction)
+        if price.amount == nil || price.currency == nil {
+            price = StorePrice(amount: storeProduct.price, currency: storeProduct.priceFormatStyle.currencyCode, isFreeTrial: price.isFreeTrial)
+        }
+        Task { [price] in
             await UserDataErasure.asked.withValue(erasures) {
                 await self.settle(
                     purchase: purchase,
-                    amount: storeProduct.price,
-                    currency: storeProduct.priceFormatStyle.currencyCode,
+                    price: price,
+                    // Erased with the sheet open: the id of that person may not go out again.
+                    buyer: erasures == erasuresBefore ? buyer : nil,
                     paywallId: placement,
                     variantId: variantKey,
                     finish: { await StoreKitManager.shared.finishTransaction(transaction) }
@@ -247,31 +258,37 @@ public final class IAPService: @unchecked Sendable {
     }
     #endif
 
-    /// Emit → finish. The emit returns once the sale was delivered or is in `PendingRetry`, so an app
-    /// killed between the two still has it. After a `fullReset()` it returns with the sale in memory,
-    /// waiting for the next `initialize()`. Without a `distinctId` nothing was emitted: the transaction
+    /// Emit → finish, and only with the sale accepted or on disk: an app killed between the two still
+    /// has it. Held in memory for the next `initialize()`, or without a `distinctId`, the transaction
     /// stays open, and StoreKit hands it over again on the next launch.
     ///
     /// Split out of `performStoreKitPurchase` (and parameterised on `finish`) so the
     /// ordering is testable without a real StoreKit transaction.
     func settle(
         purchase: Purchase,
-        amount: Decimal,
-        currency: String,
+        price: StorePrice,
+        buyer: String?,
         paywallId: String?,
         variantId: String?,
         finish: () async -> Void
     ) async {
-        let emitted = await transactionEmitter?.trackTransactionCompleted(
-            productId: purchase.productId,
-            transactionId: purchase.transactionId,
-            // Read from the text: `NSDecimalNumber.doubleValue` turns 59.99 into 59.989999999999995.
-            amount: Double(amount.description),
-            currency: currency,
-            paywallId: paywallId,
-            variantId: variantId
-        )
-        guard emitted != false else { return }
+        // Without an emitter there is nothing to wait for.
+        if let emitter = transactionEmitter {
+            let ticket = SaleTicket(buyer: buyer ?? emitter.currentPerson())
+            let emitted = await SaleTicket.current.withValue(ticket) {
+                await emitter.trackPurchase(
+                    productId: purchase.productId,
+                    transactionId: purchase.transactionId,
+                    price: price,
+                    paywallId: paywallId,
+                    variantId: variantId
+                )
+            }
+            guard emitted, await ticket.isSafe() else {
+                log("Transaction left open: \(purchase.transactionId)")
+                return
+            }
+        }
         await finish()
         log("Transaction finished: \(purchase.transactionId)")
     }

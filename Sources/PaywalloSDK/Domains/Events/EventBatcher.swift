@@ -42,6 +42,27 @@ public struct BatchEvent {
     }
 }
 
+/// A sale on its way to the disk. It is a task local because between `IAPService` and the
+/// `EventBatcher` there may be an `EventBatcherProtocol` of the app, whose `enqueue` returns at once.
+final class SaleTicket: @unchecked Sendable {
+    static let current = TaskLocal<SaleTicket?>(wrappedValue: nil)
+
+    /// The person of when the purchase began. Nil before the first `initialize()`: the sale leaves
+    /// under the identity of that start.
+    let buyer: String?
+    /// Neither accepted by the server nor on disk.
+    var isOnlyInMemory = false
+    fileprivate var sending: Task<Void, Never>?
+
+    init(buyer: String?) { self.buyer = buyer }
+
+    /// Waits for the first send to end.
+    func isSafe() async -> Bool {
+        await sending?.value
+        return !isOnlyInMemory
+    }
+}
+
 /// Event priority controls delivery semantics:
 ///
 /// - `critical` → posted immediately as a batch-of-1, and `track()` awaits the post. On
@@ -49,6 +70,9 @@ public struct BatchEvent {
 ///   for a bounded retry. It is NEVER buffered or batched.
 /// - `normal` → buffered and flushed on whichever comes first: `batchMaxSize` events or
 ///   `batchFlushMs`. A failure here is a deliberate drop, reported through `onError`.
+///
+/// A sale is always `critical`, and leaves under the name of who bought it even if the user changes
+/// before the POST.
 ///
 /// Before `initialize()`, and between `dispose()` and the next one, a `critical` event waits in
 /// memory and leaves under the identity of that start. An app killed before it loses the event.
@@ -69,7 +93,7 @@ open class EventBatcher: EventBatcherProtocol {
     private var observer: EventObserver?
     private var debug = false
     private var disposed = false
-    private var held: [(name: String, properties: [String: AnyCodable], timestamp: TimeInterval)] = []
+    private var held: [(name: String, properties: [String: AnyCodable], timestamp: TimeInterval, sale: SaleTicket?)] = []
 
     private let batchMaxSize = PaywalloConstants.batchMaxSize  // 25
     private let flushIntervalMs = PaywalloConstants.batchFlushMs  // 10000
@@ -93,7 +117,9 @@ open class EventBatcher: EventBatcherProtocol {
         lock.unlock()
 
         for event in waiting {
-            enqueue(name: event.name, properties: event.properties, priority: .critical, timestamp: event.timestamp)
+            SaleTicket.current.withValue(event.sale?.buyer.map { SaleTicket(buyer: $0) }) {
+                enqueue(name: event.name, properties: event.properties, priority: .critical, timestamp: event.timestamp)
+            }
         }
     }
 
@@ -112,17 +138,34 @@ open class EventBatcher: EventBatcherProtocol {
     /// before the observer, which sees the event once, when it leaves.
     ///
     /// True as well for an event of a person erased since: it is neither held nor sent.
-    private func hold(_ name: String, _ properties: [String: AnyCodable], _ timestamp: TimeInterval?, since erasures: Int) -> Bool {
+    private func hold(_ name: String, _ properties: [String: AnyCodable], _ timestamp: TimeInterval?, sale: SaleTicket?, since erasures: Int) -> Bool {
         lock.lock()
         defer { lock.unlock() }
         guard UserDataErasure.count == erasures else { return true }
         guard disposed || post == nil else { return false }
+        sale?.isOnlyInMemory = true
+        // The store handed over again a purchase that is already here.
+        let id = properties[V2EnvelopeBuilder.saleEventIdKey]
+        if id != nil, held.contains(where: { $0.properties[V2EnvelopeBuilder.saleEventIdKey] == id }) { return true }
         if held.count >= PaywalloConstants.pendingRetryMaxItems {
-            // Outside the debug guard, as in PendingRetry: this is a real loss.
-            print("[Paywallo:Batcher] PERDA: \(held.count) eventos críticos à espera do initialize(), descartando o mais antigo: \(held.removeFirst().name)")
+            // As in PendingRetry: the sales are the last to go, and the loss is printed outside the debug guard.
+            let victim = held.firstIndex { $0.sale == nil } ?? (sale == nil ? nil : 0)
+            let lost = victim.map { (held[$0].name, held[$0].properties) } ?? (name, properties)
+            let transaction = (lost.1["transaction_id"] ?? lost.1["tx_id"])?.value as? String ?? ""
+            print("[Paywallo:Batcher] PERDA: \(held.count) eventos críticos à espera do initialize(), descartando \(lost.0) \(transaction)")
+            guard let victim = victim else { return true }
+            held.remove(at: victim)
         }
-        held.append((name, properties, timestamp ?? Date().timeIntervalSince1970 * 1000))
+        held.append((name, properties, timestamp ?? Date().timeIntervalSince1970 * 1000, sale))
         return true
+    }
+
+    /// Nil for what is not a sale. One that comes from `IAPService` already has its ticket.
+    private func saleTicket(_ name: String, _ properties: [String: AnyCodable]) -> SaleTicket? {
+        guard SaleEvent.isSale(name, type: properties["type"]?.value) else { return nil }
+        if let ticket = SaleTicket.current.get() { return ticket }
+        let person = currentWiring().distinctId?() ?? ""
+        return SaleTicket(buyer: person.isEmpty ? nil : person)
     }
 
     /// Funnel milestones (SKAN). Called synchronously and guarded — the observer must never
@@ -140,8 +183,10 @@ open class EventBatcher: EventBatcherProtocol {
         timestamp: TimeInterval? = nil
     ) async {
         let erasures = UserDataErasure.asked.get() ?? UserDataErasure.count
+        let sale = saleTicket(name, properties)
+        let priority = sale == nil ? priority : .critical
         if priority == .critical {
-            if hold(name, properties, timestamp, since: erasures) { return }
+            if hold(name, properties, timestamp, sale: sale, since: erasures) { return }
         } else if isDisposed() {
             return
         }
@@ -180,7 +225,7 @@ open class EventBatcher: EventBatcherProtocol {
         )
 
         if priority == .critical {
-            await postBatch([event], label: "event_critical:\(event.name)", priority: .critical, since: erasures)
+            await postBatch([event], label: "event_critical:\(event.name)", priority: .critical, buyer: sale?.buyer, since: erasures)
             return
         }
 
@@ -201,14 +246,22 @@ open class EventBatcher: EventBatcherProtocol {
         priority: EventPriority = .normal,
         timestamp: TimeInterval? = nil
     ) {
-        // Here and not only in `track()`: a `deleteUserData()` on the next line has to find it.
-        let erasures = UserDataErasure.count
-        if priority == .critical, hold(name, properties, timestamp, since: erasures) { return }
-        Task { [weak self] in
+        // Here and not only in `track()`: a `deleteUserData()` on the next line has to find it, and a
+        // `reset()` there must not change who bought. `IAPService` asked before this call.
+        let asked = SaleTicket.current.get() == nil ? nil : UserDataErasure.asked.get()
+        let erasures = asked ?? UserDataErasure.count
+        let sale = saleTicket(name, properties)
+        let priority = sale == nil ? priority : .critical
+        if priority == .critical, hold(name, properties, timestamp, sale: sale, since: erasures) { return }
+        let sending = Task { [weak self] in
+            guard let self = self else { return }
             await UserDataErasure.asked.withValue(erasures) {
-                await self?.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
+                await SaleTicket.current.withValue(sale) {
+                    await self.track(name: name, properties: properties, priority: priority, timestamp: timestamp)
+                }
             }
         }
+        sale?.sending = sending
     }
 
     // MARK: - Flush
@@ -223,7 +276,7 @@ open class EventBatcher: EventBatcherProtocol {
     private func flushNormal() async {
         let (events, erasures) = drainBuffer()
         guard !events.isEmpty else { return }
-        await postBatch(events, label: "event_batch:\(events.count)", priority: .normal, since: erasures)
+        await postBatch(events, label: "event_batch:\(events.count)", priority: .normal, buyer: nil, since: erasures)
     }
 
     private func scheduleFlush() {
@@ -289,11 +342,12 @@ open class EventBatcher: EventBatcherProtocol {
     /// Builds the envelope and hands the ENCODED bytes to `post`. Encoding here (and not
     /// downstream) is what lets `PendingRetry` persist and re-post the exact same bytes —
     /// the envelope is never rebuilt, re-wrapped or merged with another one.
-    private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority, since erasures: Int) async {
+    private func postBatch(_ events: [BatchEvent], label: String, priority: EventPriority, buyer: String?, since erasures: Int) async {
         let wiring = currentWiring()
         guard let post = wiring.post else { return }
 
-        let context = wiring.context?() ?? IngestContext()
+        var context = wiring.context?() ?? IngestContext()
+        if let buyer = buyer { context.distinctId = buyer }
         let fallbackDistinctId = wiring.distinctId?() ?? ""
         let inputs = events.map { event in
             EventInput(

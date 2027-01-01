@@ -222,7 +222,8 @@ private func runWithRetryPolicy(
 /// POST with an immediate bounded retry (`runWithRetryPolicy`), with no offline fallback.
 /// On 4xx (≠429) the request is dropped. On 5xx/429/network error that survives the
 /// attempts: `critical` stays persisted in `PendingRetry` (bounded — 2 re-attempts, 1min/5min
-/// backoff) as a backstop, and `normal` is dropped.
+/// backoff) as a backstop, and `normal` is dropped. A sale stays there until the server accepts it,
+/// and only a 400 or a 422 stops it.
 ///
 /// `critical` is written BEFORE the POST (write-ahead) and removed on success, so the
 /// reservation sits on disk for ALL the immediate attempts, not just the first. Without it a
@@ -243,11 +244,16 @@ public func postWithQueue(
     let isCritical = priority == .critical
     let erasures = UserDataErasure.asked.get() ?? UserDataErasure.count
     let headers = ["X-App-Key": deps.getAppKey()]
+    let sale = isCritical ? SaleEvent(url: url, body: payload) : nil
     var reservationId: String?
     if isCritical {
+        switch await PendingRetry.shared.reserve(url: url, body: payload, headers: headers, sale: sale, since: erasures) {
+        case .kept(let id): reservationId = id
+        case .alreadyWaiting: return
         // A failed reservation must not cancel the send: losing the write-ahead is better
         // than losing the event.
-        reservationId = await PendingRetry.shared.reserve(url: url, body: payload, headers: headers, since: erasures)
+        case .notKept: break
+        }
     }
 
     let outcome = await runWithRetryPolicy(deps: deps, url: url, payload: payload, label: label, isCritical: isCritical, erasures: erasures)
@@ -262,7 +268,7 @@ public func postWithQueue(
             if let reservationId = reservationId { await PendingRetry.shared.remove(reservationId) }
             return
         }
-        if isPermanentClientError(response) {
+        if isPermanentClientError(response), sale == nil || SaleEvent.refusals.contains(response.status) {
             if deps.isDebug() { print("[Paywallo:ApiClient] 4xx permanente: \(label)") }
             deps.onError?(ClientError(
                 code: ClientErrorCode.eventDeliveryFailed,
@@ -271,11 +277,11 @@ public func postWithQueue(
             // Critical becomes a dead letter and never silently leaves the disk (incident
             // 03/08). Without a reservation this is priority "normal", which has no retry —
             // there the drop IS the policy.
-            if let reservationId = reservationId { await PendingRetry.shared.markDeadLetter(reservationId) }
+            if let reservationId = reservationId { await PendingRetry.shared.markDeadLetter(reservationId, status: response.status) }
             return
         }
         if let reservationId = reservationId {
-            if deps.isDebug() { print("[Paywallo:ApiClient] falha não-4xx, saved for retry: \(label)") }
+            if deps.isDebug() { print("[Paywallo:ApiClient] falha retentável (status \(statusLabel(response))), saved for retry: \(label)") }
             await PendingRetry.shared.markFailed(reservationId)
         } else {
             if deps.isDebug() { print("[Paywallo:ApiClient] falha não-4xx, dropping (normal): \(label)") }
@@ -285,6 +291,7 @@ public func postWithQueue(
                 message: "\"\(label)\" dropped: non-4xx failure, priority=normal has no retry (status \(statusLabel(response)))"
             ))
         }
+        if UserDataErasure.count == erasures { await markIfOnlyInMemory(reservationId) }
 
     case .failure(let error):
         if deps.isDebug() { print("[Paywallo:ApiClient] Request failed: \(label) \(error)") }
@@ -293,7 +300,16 @@ public func postWithQueue(
         } else {
             deps.onError?(error)
         }
+        if UserDataErasure.count == erasures { await markIfOnlyInMemory(reservationId) }
     }
+}
+
+/// After a failure: a sale that is not on disk either is still only in StoreKit. One of a person erased
+/// since is not looked for here: it has nowhere to go.
+private func markIfOnlyInMemory(_ reservationId: String?) async {
+    guard let ticket = SaleTicket.current.get() else { return }
+    if let reservationId = reservationId, await PendingRetry.shared.isOnDisk(reservationId) { return }
+    ticket.isOnlyInMemory = true
 }
 
 /// One-shot erasure of the three storage keys the deleted OfflineQueue left behind. Without

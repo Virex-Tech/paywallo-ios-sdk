@@ -145,7 +145,10 @@ public enum PaywalloConstants {
 
     // MARK: - PendingRetry (durable retry for critical events)
     public static let pendingRetryMaxItems = 50
-    /// Exactly two re-attempts: 1min, then 5min. Exhausted → dropped from disk.
+    /// Apart from those 50: sales the server refused, kept for the record.
+    public static let pendingRetryMaxRefusedSales = 50
+    /// Exactly two re-attempts: 1min, then 5min. Exhausted → dropped from disk. A sale is never
+    /// exhausted: it keeps the last delay until the server accepts it.
     public static let pendingRetryDelaysMs: [Int] = [60_000, 300_000]
     public static let pendingRetryProcessIntervalMs = 30_000
 

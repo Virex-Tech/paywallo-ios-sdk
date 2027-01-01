@@ -42,6 +42,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         let tx: String
         let line: String
         let ts: Double
+        var row: String { "\(id)|\(line)" }
 
         init(_ body: Data) {
             let json = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]) ?? [:]
@@ -61,10 +62,10 @@ final class PurchaseQueueLotteryTests: XCTestCase {
     /// a dead app left waiting is never resumed.
     private final class Wire: @unchecked Sendable {
         final class Post {
-            let life: Int, retry: Bool, seen: Seen
+            let number: Int, retry: Bool, seen: Seen
             let resume: (Reply) -> Void
-            init(life: Int, retry: Bool, seen: Seen, resume: @escaping (Reply) -> Void) {
-                self.life = life
+            init(number: Int, retry: Bool, seen: Seen, resume: @escaping (Reply) -> Void) {
+                self.number = number
                 self.retry = retry
                 self.seen = seen
                 self.resume = resume
@@ -73,7 +74,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         private let lock = NSLock()
         private var waiting: [Post] = []
         private var pauses: [() -> Void] = []
-        private var reads = 0
+        private var reads = 0, count = 0, entered = 0, returned = 0
         private var now = 1_900_000_000_000.0
 
         private func locked<T>(_ work: () -> T) -> T { lock.lock(); defer { lock.unlock() }; return work() }
@@ -82,12 +83,22 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         var clockReads: Int { locked { reads } }
         func readClock() -> Double { locked { reads += 1; return now } }
         func advance(_ ms: Double) { locked { now += ms } }
-        func bury() { locked { waiting = []; pauses = [] } }
+        func bury() { locked { waiting = []; pauses = []; returned = entered } }
+        /// Requests the batcher handed over, and how many of them have not ended.
+        var handed: (all: Int, open: Int) { locked { (entered, entered - returned) } }
+        func hand(_ send: () async -> Void) async {
+            locked { entered += 1 }
+            await send()
+            locked { returned += 1 }
+        }
 
-        func send(_ body: Data, life: Int, retry: Bool) async -> Reply {
+        func send(_ body: Data, retry: Bool) async -> Reply {
             let seen = Seen(body)
             return await withUnsafeContinuation { continuation in
-                locked { waiting.append(Post(life: life, retry: retry, seen: seen) { continuation.resume(returning: $0) }) }
+                locked {
+                    count += 1
+                    waiting.append(Post(number: count, retry: retry, seen: seen) { continuation.resume(returning: $0) })
+                }
             }
         }
         func pause() async {
@@ -102,7 +113,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
     /// The App Store: what it sold, and which transactions the app has not finished.
     private final class Store: @unchecked Sendable {
-        struct Transaction { let tx: String, product: String, verified: Bool }
+        struct Transaction { let tx: String, product: String, trial: Bool, verified: Bool }
         private let lock = NSLock()
         private var sold: [Transaction] = []
         private var unfinished: Set<String> = []
@@ -126,105 +137,210 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
     }
 
+    /// The server, by its own rules: an event id counts once, a sale without a price is refused, and a
+    /// second event of the same transaction would move the sale to another person.
+    private struct Server {
+        private(set) var sales: [String: String] = [:]
+        private var claimed: Set<String> = []
+        mutating func accept(_ seen: Seen, isSale: Bool) -> String? {
+            guard isSale, claimed.insert(seen.id).inserted else { return nil }
+            if let line = sales[seen.tx] { return "COUNTED TWICE \(line) and \(seen.line)" }
+            sales[seen.tx] = seen.line
+            return nil
+        }
+    }
+
+    /// What the SDK printed, which is where a loss has to appear.
+    private final class Printed {
+        private let path = NSTemporaryDirectory() + "sorteio-\(UUID().uuidString).txt"
+        private let real = dup(STDOUT_FILENO)
+        init() {
+            fflush(stdout)
+            let file = Darwin.open(path, O_CREAT | O_RDWR | O_APPEND, 0o600)
+            dup2(file, STDOUT_FILENO)
+            close(file)
+        }
+        func take() -> [Substring] {
+            fflush(stdout)
+            defer { truncate(path, 0) }
+            return ((try? String(contentsOfFile: path, encoding: .utf8)) ?? "").split(separator: "\n")
+        }
+        func stop() {
+            fflush(stdout)
+            dup2(real, STDOUT_FILENO)
+            close(real)
+            unlink(path)
+        }
+    }
+
     // MARK: - The slow account
 
-    /// What must be true by the rules of 2.11.2: two failed retries and it is dropped, a 4xx stays
-    /// on the disk, 50 at most. Two more from this fix: a send that crossed a `fullReset()` or a
-    /// network loss spends no attempt, and what waits for the start is not lost.
+    /// What must be true by the rules of 2.11.3. A sale leaves with a 2xx and with nothing else: 400 and
+    /// 422 put it aside, any other answer brings it back every 5 minutes, and it is the last to go when
+    /// the 50 places are taken. Any other event has two retries, and a 4xx stops it on the disk. A send
+    /// that crossed a `fullReset()` or a network loss spends no attempt.
     private struct Ledger {
+        /// `event` is the id a transaction of the store always gets; nil for an id that is drawn.
+        struct Fact { let isSale: Bool, isPriced: Bool, event: String? }
         struct Item {
-            let sale: Int
+            let report: Int
             var attempts = 0
             var nextAt: Double
             var inFlight = false
             var dead = false
+            var refused: Int?
+            /// A validation of 2.11.2 that nobody can price.
+            var unpriced = false
+            var isAside: Bool { refused != nil || unpriced }
         }
         enum FirstSend: Equatable { case posting(Int), paused }
+        enum Delivery { case sent, held, dropped }
 
         var now = 1_900_000_000_000.0
         var clockReads = 0
+        var handed = 0
         var online = true, measuring = false, queueOn = false, batcherOn = false
+        var facts: [Fact] = []
         var held: [Int] = []
         var queue: [Item] = []
         var first: [Int: FirstSend] = [:]
-        /// Sales of the pass in progress; the first one is on the wire.
+        /// Reports of the pass in progress; the first one is on the wire.
         var pass: [Int] = []
         var passTrigger = ""
         var crossed = false
-        /// Why a sale may have no trace any more.
+        /// Why a report may have no trace any more.
         var gone: [Int: String] = [:]
         /// First sends the erase found on their way: the answer may still come, another attempt may not.
         var stopped: Set<Int> = []
-        /// Sales of `IAPService` the store still waits for: until the first send ends, or for good if
-        /// the app died before that.
-        var open: Set<Int> = []
-        var dying: Int?
-
-        mutating func closeIfSent(_ sale: Int) {
-            if first[sale] == nil, sale != dying { open.remove(sale) }
-        }
+        /// Transactions the store still waits for, and the reports of `IAPService` that close them.
+        var open: Set<String> = []
+        var closes: [Int: String] = [:]
+        var dying: String?
+        var reachedFinish = false
 
         var reachable: Bool { measuring && online }
-        func index(_ sale: Int) -> Int? { queue.firstIndex { $0.sale == sale } }
+        func index(_ report: Int) -> Int? { queue.firstIndex { $0.report == report } }
+        func isSale(_ report: Int) -> Bool { facts[report].isSale }
 
-        /// Returns the sale that left because all 50 were on the wire.
-        @discardableResult
-        mutating func reserve(_ sale: Int) -> Int? {
+        /// The same purchase is on the disk, with its price, and will leave from there.
+        func isRepeated(_ report: Int) -> Bool {
+            guard let event = facts[report].event else { return false }
+            return queue.contains { !$0.dead && facts[$0.report].event == event && facts[$0.report].isPriced }
+        }
+
+        /// The store closes the purchase when the first send ends, if the sale is anywhere safe.
+        mutating func close(_ report: Int, safe: Bool) {
+            guard let tx = closes.removeValue(forKey: report), safe else { return }
+            if tx == dying { reachedFinish = true } else { open.remove(tx) }
+        }
+
+        mutating func reserve(_ report: Int) {
             clockReads += 1
-            var victim: Int?
-            if queue.count >= 50 {
-                let evicted = queue.firstIndex { $0.dead } ?? queue.firstIndex { !$0.inFlight } ?? 0
-                if queue[evicted].inFlight { victim = queue[evicted].sale }
-                gone[queue.remove(at: evicted).sale] = "teto da fila"
+            first[report] = .posting(1)
+            let waiting = queue.filter { !$0.isAside }
+            if waiting.count >= 50 {
+                let others = waiting.filter { !isSale($0.report) }
+                let victim = others.first { $0.dead } ?? others.first { !$0.inFlight } ?? others.first ?? (isSale(report) ? waiting[0] : nil)
+                guard let victim = victim else {
+                    gone[report] = "evento sem lugar"
+                    return
+                }
+                gone[victim.report] = isSale(victim.report) ? "teto da fila" : "evento no teto"
+                queue.removeAll { $0.report == victim.report }
             }
-            queue.append(Item(sale: sale, nextAt: now + 60_000, inFlight: true))
-            first[sale] = .posting(1)
-            return victim
+            queue.append(Item(report: report, nextAt: now + 60_000, inFlight: true))
         }
 
-        /// Sales released together reach the disk in any order. `order` is the one they took, which
-        /// also decides which of them left when all 50 were on the wire.
-        mutating func reorder(_ order: [Int], released: [Int], victims: [Int]) {
-            for victim in victims where released.contains(victim) && order.contains(victim) {
-                guard let other = released.first(where: { index($0) != nil && !order.contains($0) }), let place = index(other) else { continue }
-                queue[place] = Item(sale: victim, nextAt: queue[place].nextAt, inFlight: true)
-                gone[victim] = nil
-                gone[other] = "teto da fila"
+        /// Reports released together reach the disk in any order. `kept` is what the disk has, in order;
+        /// which sales stay, and how many events, does not depend on it.
+        mutating func release(_ leaving: [Int], kept: [Int]) -> String? {
+            clockReads += leaving.count
+            for report in leaving { first[report] = .posting(1) }
+            let aside = Set(queue.filter(\.isAside).map(\.report))
+            let all = queue.filter { !$0.isAside }.map(\.report) + leaving
+            let sales = all.filter(isSale), others = all.filter { !isSale($0) }
+            let keptNow = kept.filter { !aside.contains($0) }
+            let salesKept = keptNow.filter(isSale), salesLost = sales.filter { !kept.contains($0) }, waited = sales.filter { !leaving.contains($0) }
+            guard salesLost.count == max(0, sales.count - 50), Array(salesLost.prefix(waited.count)) == Array(waited.prefix(salesLost.count)) else {
+                return "the release lost the sales \(salesLost), and \(waited) were there before"
             }
-            queue.sort { (order.firstIndex(of: $0.sale) ?? 0) < (order.firstIndex(of: $1.sale) ?? 0) }
+            let othersKept = keptNow.filter { !isSale($0) }
+            guard othersKept.count == min(others.count, 50 - salesKept.count) else { return "the release kept \(othersKept.count) events" }
+            if leaving.contains(where: { !isSale($0) && !kept.contains($0) }), queue.contains(where: { !$0.isAside && !isSale($0.report) && !$0.inFlight && kept.contains($0.report) }) {
+                return "an event in flight left before an idle one"
+            }
+            for report in all where !kept.contains(report) { gone[report] = isSale(report) ? "teto da fila" : "evento no teto" }
+            queue = kept.compactMap { report in queue.first { $0.report == report } ?? Item(report: report, nextAt: now + 60_000, inFlight: true) }
+            return nil
         }
 
-        /// True when the sale leaves now, false when it waits for the start.
-        mutating func deliver(_ sale: Int) -> Bool {
+        mutating func deliver(_ report: Int) -> Delivery {
             if batcherOn {
-                reserve(sale)
-                return true
+                handed += 1
+                if isRepeated(report) {
+                    gone[report] = "repetida"
+                    return .dropped
+                }
+                reserve(report)
+                return .sent
             }
-            if held.count >= 50 { gone[held.removeFirst()] = "teto da espera" }
-            held.append(sale)
-            return false
+            if let event = facts[report].event, held.contains(where: { facts[$0].event == event }) {
+                gone[report] = "repetida"
+                return .dropped
+            }
+            if held.count >= 50 {
+                guard let victim = held.firstIndex(where: { !isSale($0) }) ?? (isSale(report) ? 0 : nil) else {
+                    gone[report] = "evento no teto da espera"
+                    return .dropped
+                }
+                let lost = held.remove(at: victim)
+                gone[lost] = isSale(lost) ? "teto da espera" : "evento no teto da espera"
+            }
+            held.append(report)
+            return .held
+        }
+
+        private func isDue(_ item: Item) -> Bool {
+            !item.inFlight && !item.dead && (item.nextAt <= now || (isSale(item.report) && item.nextAt > now + 300_000))
         }
 
         mutating func process(_ trigger: String) {
             guard queueOn, reachable, pass.isEmpty else { return }
             clockReads += 1
-            pass = queue.filter { !$0.inFlight && !$0.dead && $0.nextAt <= now }.map(\.sale)
+            pass = queue.filter(isDue).map(\.report)
             passTrigger = trigger
             crossed = false
         }
 
+        /// A 4xx that ends the matter: for a sale, only 400 and 422.
+        private func isFinal(_ status: Int, _ report: Int) -> Bool {
+            (isSale(report) ? [400, 422] : [400, 401, 404, 422]).contains(status)
+        }
+
+        private mutating func refuse(_ index: Int, _ status: Int) {
+            queue[index].dead = true
+            queue[index].inFlight = false
+            guard isSale(queue[index].report) else { return }
+            queue[index].refused = status
+            let refused = queue.filter { $0.refused != nil }
+            if refused.count > 50 {
+                gone[refused[0].report] = "teto das recusadas"
+                queue.removeAll { $0.report == refused[0].report }
+            }
+        }
+
         mutating func answerRetry(_ reply: Reply) {
-            let sale = pass.removeFirst()
-            if let index = index(sale) {
+            let report = pass.removeFirst()
+            if let index = index(report) {
                 if reply.status == 200 {
                     queue.remove(at: index)
-                } else if reply.status == 400 {
-                    queue[index].dead = true
+                } else if isFinal(reply.status, report) {
+                    refuse(index, reply.status)
                 } else if !crossed, reachable {
                     queue[index].attempts += 1
-                    if queue[index].attempts == 2 {
+                    if queue[index].attempts == 2, !isSale(report) {
                         queue.remove(at: index)
-                        gone[sale] = "desistiu"
+                        gone[report] = "evento desistiu"
                     } else {
                         clockReads += 1
                         queue[index].nextAt = now + 300_000
@@ -237,28 +353,26 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             }
         }
 
-        mutating func answerFirst(_ sale: Int, _ reply: Reply) {
-            guard case .posting(let attempt)? = first[sale] else { return }
-            let index = index(sale)
-            first[sale] = nil
-            switch reply.status {
-            case 200:
-                if let index = index { queue.remove(at: index) }
-            case 400:
-                if let index = index {
-                    queue[index].dead = true
-                    queue[index].inFlight = false
-                }
-            default:
-                if attempt == 1 {
-                    first[sale] = .paused
-                } else if let index = index {
+        mutating func answerFirst(_ report: Int, _ reply: Reply) {
+            guard case .posting(let attempt)? = first[report] else { return }
+            let isOver = reply.status == 200 || [400, 401, 404, 422].contains(reply.status)
+            if !isOver, attempt == 1 {
+                first[report] = .paused
+                return
+            }
+            first[report] = nil
+            if let index = index(report) {
+                if reply.status == 200 {
+                    queue.remove(at: index)
+                } else if isFinal(reply.status, report) {
+                    refuse(index, reply.status)
+                } else {
                     clockReads += 1
                     queue[index].inFlight = false
                     queue[index].nextAt = now + 60_000
                 }
             }
-            closeIfSent(sale)
+            close(report, safe: reply.status == 200 || isFinal(reply.status, report) || index(report) != nil || stopped.contains(report))
         }
 
         mutating func fullReset() {
@@ -269,17 +383,20 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
 
         mutating func erase() {
-            for sale in held + queue.map(\.sale) { gone[sale] = "apagada" }
+            for report in held + queue.map(\.report) { gone[report] = "apagada" }
             stopped.formUnion(first.keys)
             held = []
             queue = []
         }
 
         mutating func kill() {
-            for sale in held { gone[sale] = "morto antes de iniciar" }
+            for report in held { gone[report] = "morto antes de iniciar" }
+            for report in first.keys where index(report) == nil { gone[report] = gone[report] ?? "morto sem reserva" }
             held = []
             first = [:]
+            closes = [:]
             dying = nil
+            reachedFinish = false
             pass = []
             for index in queue.indices { queue[index].inFlight = false }
             fullReset()
@@ -289,20 +406,26 @@ final class PurchaseQueueLotteryTests: XCTestCase {
     // MARK: - One launch of the app
 
     private final class App {
-        let life: Int
         let batcher = EventBatcher()
+        /// The one of the store's listener, which starts with `initialize()`.
         var emitter: TransactionEmitter?
         /// The one an app creates by itself, which exists before `initialize()`.
         let service = IAPService(apiClient: PurchaseQueueLotteryTests.api)
         var loaded: String?
-        init(life: Int) {
-            self.life = life
-            service.setTransactionEmitter(TransactionEmitter(
+        /// The identity is read from the disk by `initialize()`: until then there is nobody.
+        var isIdentified = false
+        private let person: () -> String
+        init(person: @escaping () -> String) {
+            self.person = person
+            service.setTransactionEmitter(makeEmitter())
+        }
+        func makeEmitter() -> TransactionEmitter {
+            TransactionEmitter(
                 batcher: batcher,
                 // Loaded some time ago: the price of the sale is the one the store charged.
                 productProvider: { [unowned self] in $0 == self.loaded ? TestFactories.makeProduct(productId: $0, priceValue: 1.23, currency: "GBP") : nil },
-                distinctIdProvider: { "user" }
-            ))
+                distinctIdProvider: { [unowned self] in self.isIdentified ? self.person() : "" }
+            )
         }
     }
 
@@ -319,43 +442,80 @@ final class PurchaseQueueLotteryTests: XCTestCase {
     // MARK: - One story
 
     private final class Story {
-        struct Sale {
-            let kind: String, tx: String, product: String
+        /// One notice of something the store or the app did. The same purchase may have more than one.
+        struct Report {
+            let kind: String, tx: String, product: String, isPriced: Bool
+            /// Nil: the one of the next start.
+            var person: String?
             let before: Double
             var after = 0.0
-            var line = ""
             var eventId: String?
+            var row: String { "\(eventId ?? "?")|\(line)" }
+            var line: String {
+                let price: String
+                if !isPriced || kind == "canceled" || kind == "evento" {
+                    price = "-|-"
+                } else {
+                    let (amount, currency) = PurchaseQueueLotteryTests.products[product]!
+                    price = "\(NSNumber(value: kind == "trial_started" ? 0 : amount))|\(currency)"
+                }
+                return "\(tx)|\(kind)|\(product)|\(price)|\(person ?? "?")"
+            }
         }
 
         var random: SplitMix
         let wire = Wire()
         let store = Store()
         let defaults: UserDefaults
+        let printed: Printed
         let key = PaywalloConstants.pendingRetryKey
         var ledger = Ledger()
-        var app = App(life: 1)
+        var server = Server()
+        lazy var app = makeApp()
         var user = 1
-        var sales: [Sale] = []
+        var reports: [Report] = []
+        /// Which report each first send on the wire carries.
+        var bound: [Int: Int] = [:]
         var pauseOrder: [Int] = []
-        var accepted: [String: Int] = [:]
-        var mayRepeat: Set<String> = []
+        var accepted: [Int: Int] = [:]
+        var mayRepeat: Set<Int> = []
         var erased: Set<String> = []
         /// On the wire when `deleteUserData()` ran, so already out.
-        var outBeforeErase: [Wire.Post] = []
+        var outBeforeErase: Set<Int> = []
         var failedStarts = 0
+        var clockIsBack = false
         var seen: Set<String> = []
         var trace: [String] = []
         var error: String?
         var stoppedInThePause = 0
+        private var refusedOnce: Set<Int> = []
         private var parsed: (raw: String, rows: [String], order: [String]) = ("", [], [])
         private var bodies: [String: String] = [:]
 
-        init(seed: UInt64, defaults: UserDefaults) {
+        init(seed: UInt64, defaults: UserDefaults, printed: Printed) {
             random = SplitMix(state: seed)
             self.defaults = defaults
+            self.printed = printed
         }
 
+        private var person: String { "user\(user)" }
+        private func makeApp() -> App { App(person: { [unowned self] in self.person }) }
         func chance(_ percent: Int) -> Bool { Int.random(in: 0..<100, using: &random) < percent }
+        private func nextTx() -> String { "\(2_000_000_000_000_000 + reports.count + store.all.count * 1_000_000)" }
+
+        /// The 64 bits of the number of the store, written by hand.
+        private static func event(_ tx: String) -> String {
+            let hex = Array(String(UInt64(tx)! | 1 << 63, radix: 16))
+            let first = String(Int(String(hex[0]), radix: 16)! - 8, radix: 16)
+            return "70617977-616c-400\(first)-8\(String(hex[1...3]))-\(String(hex[4...]))"
+        }
+
+        private func add(_ kind: String, _ tx: String, _ product: String, person: String?, isPriced: Bool = true, fromStore: Bool) -> Int {
+            let isSale = ["completed", "renewed", "trial_started"].contains(kind)
+            reports.append(Report(kind: kind, tx: tx, product: product, isPriced: isPriced, person: person, before: (Date().timeIntervalSince1970 * 1000).rounded(.down)))
+            ledger.facts.append(.init(isSale: isSale, isPriced: isPriced, event: isSale && fromStore ? Self.event(tx) : nil))
+            return reports.count - 1
+        }
 
         // MARK: Comparing
 
@@ -365,43 +525,47 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             let items = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]]) ?? []
             var order: [String] = []
             let rows = items.map { item -> String in
-                let body = item["body"] as? String ?? "", old = item["url"] as? String == PurchaseQueueLotteryTests.oldRoute
-                let event = bodies[body] ?? {
-                    let data = Data(base64Encoded: body) ?? Data(), seen = Seen(data)
-                    bodies[body] = old ? String(decoding: data, as: UTF8.self) : "\(seen.id)|\(seen.line)"
-                    return bodies[body]!
-                }()
-                order.append(String(event.prefix { $0 != "|" }))
-                // The mark of the old route reaches the disk with the next write: see the end of `run()`.
-                return "\(event) attempts=\(item["attempts"] ?? "?") nextAt=\((item["nextAt"] as? NSNumber)?.int64Value ?? -1) dead=\(old || item["deadLetter"] as? Bool ?? false)"
+                let body = item["body"] as? String ?? ""
+                let event: String
+                if item["url"] as? String == PurchaseQueueLotteryTests.oldRoute {
+                    event = "\(item["id"] ?? "?")|unpriced"
+                } else {
+                    event = bodies[body] ?? Seen(Data(base64Encoded: body) ?? Data()).row
+                    bodies[body] = event
+                }
+                order.append(event)
+                return "\(event) attempts=\(item["attempts"] ?? "?") nextAt=\((item["nextAt"] as? NSNumber)?.int64Value ?? -1) dead=\(item["deadLetter"] as? Bool ?? false) refused=\(item["refusedStatus"] ?? "-")"
             }
             parsed = (raw, rows.sorted(), order)
             return (parsed.rows, order)
         }
 
-        private func difference() -> String? {
-            let disk = disk()
-            // First what may never happen, straight from the disk and the server.
-            for (index, sale) in sales.enumerated() where ledger.gone[index] == nil && !ledger.held.contains(index) {
-                guard let id = sale.eventId else { return "\(sale.tx) never left the SDK" }
-                if accepted[id] == nil, !disk.order.contains(id) { return "LOST \(sale.line)" }
-            }
-            for post in wire.posts where erased.contains(post.seen.id) && !outBeforeErase.contains(where: { $0 === post }) { return "sent after deleteUserData(): \(post.seen.line)" }
+        private func row(_ item: Ledger.Item) -> String {
+            item.unpriced ? "\(reports[item.report].eventId!)|unpriced" : reports[item.report].row
+        }
 
-            let rows = ledger.queue.map { item -> String in
-                let sale = sales[item.sale]
-                return "\(sale.eventId ?? "?")|\(sale.line) attempts=\(item.attempts) nextAt=\(Int64(item.nextAt)) dead=\(item.dead)"
-            }.sorted()
+        private func difference() -> String? {
+            let disk = disk(), onDisk = Set(disk.order)
+            // First what may never happen, straight from the disk, the store and the server.
+            for (index, report) in reports.enumerated() where ledger.gone[index] == nil && !ledger.held.contains(index) {
+                if accepted[index] == nil, !onDisk.contains(report.row), !onDisk.contains("\(report.eventId ?? "?")|unpriced") { return "LOST \(report.row)" }
+            }
+            for (tx, line) in server.sales where !reports.contains(where: { $0.tx == tx && $0.line == line }) { return "the server has \(line)" }
+            for post in wire.posts where erased.contains(post.seen.row) && !outBeforeErase.contains(post.number) { return "sent after deleteUserData(): \(post.seen.line)" }
+
+            let rows = ledger.queue.map { "\(row($0)) attempts=\($0.attempts) nextAt=\(Int64($0.nextAt)) dead=\($0.dead) refused=\($0.refused.map(String.init) ?? "-")" }.sorted()
             if disk.rows != rows {
                 return "disk has \(Set(disk.rows).subtracting(rows).sorted()), should have \(Set(rows).subtracting(disk.rows).sorted())"
             }
-            var posting = ledger.first.compactMap { $0.value == .paused ? nil : "first \(sales[$0.key].eventId ?? "?")" }
-            if let retry = ledger.pass.first { posting.append("retry \(sales[retry].eventId ?? "?")") }
-            let open = Set(ledger.open.map { sales[$0].tx } + store.all.filter { !$0.verified }.map(\.tx))
+            if disk.order != ledger.queue.map(row) { return "the disk is in another order" }
+            var posting = ledger.first.compactMap { $0.value == .paused ? nil : "first \(reports[$0.key].row)" }
+            if let retry = ledger.pass.first { posting.append("retry \(reports[retry].row)") }
+            let open = ledger.open.union(store.all.filter { !$0.verified }.map(\.tx))
             if store.open != open { return "unfinished in the store \(store.open.sorted()), should be \(open.sorted())" }
-            let posts = wire.posts.map { "\($0.retry ? "retry" : "first") \($0.seen.id)" }.sorted()
+            let posts = wire.posts.map { "\($0.retry ? "retry" : "first") \($0.seen.row)" }.sorted()
             if posts != posting.sorted() { return "on the wire \(posts), should be \(posting.sorted())" }
             if wire.pauseCount != pauseOrder.count { return "\(wire.pauseCount) pauses, should be \(pauseOrder.count)" }
+            if wire.handed != (ledger.handed, ledger.first.count) { return "the batcher handed over \(wire.handed), should be \((ledger.handed, ledger.first.count))" }
             if wire.clockReads != ledger.clockReads { return "\(wire.clockReads) clock reads, should be \(ledger.clockReads)" }
             return nil
         }
@@ -430,94 +594,136 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
         // MARK: Actions
 
-        /// Ties sales that just left to the event id each one got, and checks what went out.
+        private func unbound() -> [Wire.Post] { wire.posts.filter { !$0.retry && bound[$0.number] == nil } }
+
+        /// Ties reports that just left to the event id each one got, and checks what went out.
         private func bind(_ waiting: [Int], held: Bool) async {
             var left = waiting
-            let known = Set(sales.compactMap(\.eventId))
-            let arrived = await wait { self.wire.posts.filter { !known.contains($0.seen.id) }.count >= left.count }
-            guard arrived else {
-                error = error ?? "after \(trace.last ?? "?"): \(left.map { sales[$0].tx }) did not leave"
+            guard await wait(until: { self.unbound().count >= left.count }) else {
+                error = error ?? "after \(trace.last ?? "?"): \(left.map { reports[$0].line }) did not leave"
                 return
             }
-            for post in wire.posts where !known.contains(post.seen.id) {
+            for post in unbound() {
                 let fits = left.first {
-                    sales[$0].tx == post.seen.tx && post.seen.ts >= sales[$0].before && (!held || post.seen.ts <= sales[$0].after)
+                    reports[$0].line == post.seen.line && post.seen.ts >= reports[$0].before && (!held || post.seen.ts <= reports[$0].after)
                 }
-                guard let sale = fits else {
-                    error = error ?? "unknown or with another time: \(post.seen.line) \(post.seen.ts)"
+                guard let report = fits else {
+                    error = error ?? "not expected, or with another time: \(post.seen.row) \(post.seen.ts); waiting for \(left.map { reports[$0].line })"
                     return
                 }
-                left.removeAll { $0 == sale }
-                let expected = line(sales[sale])
-                if post.seen.line != expected { error = error ?? "sent \(post.seen.line), should be \(expected)" }
-                sales[sale].eventId = post.seen.id
-                sales[sale].line = post.seen.line
+                left.removeAll { $0 == report }
+                if let event = ledger.facts[report].event, event != post.seen.id { error = error ?? "the store's transaction left as \(post.seen.id), should be \(event)" }
+                reports[report].eventId = post.seen.id
+                bound[post.number] = report
             }
         }
 
-        private func line(_ sale: Sale) -> String {
-            let (amount, currency) = PurchaseQueueLotteryTests.products[sale.product]!
-            let price = sale.kind == "canceled" ? "-|-" : "\(NSNumber(value: amount))|\(currency)"
-            return "\(sale.tx)|\(sale.kind)|\(sale.product)|\(price)|user\(user)"
-        }
-
-        func sale(repeating: Int? = nil, as notice: String? = nil) async {
-            let fromStore = ["renewed", "refunded", "canceled"]
-            var kinds = ["completed", "IAPService"]
-            if app.emitter != nil { kinds += fromStore }
-            var kind = notice ?? repeating.map { sales[$0].kind } ?? kinds.randomElement(using: &random)!
-            if fromStore.contains(kind), app.emitter == nil { return }
-            let bought = kind == "IAPService"
-            if bought { kind = "completed" }
-            let product = repeating.map { sales[$0].product } ?? PurchaseQueueLotteryTests.products.keys.sorted().randomElement(using: &random)!
-            let tx = repeating.map { sales[$0].tx } ?? "tx\(sales.count)"
-            if bought {
-                app.loaded = chance(50) ? product : nil
-                seen.insert("compra pelo IAPService \(app.loaded == nil ? "sem" : "com") produto carregado")
-            } else if notice != nil {
-                seen.insert("a loja entrega de novo na reabertura")
-            } else {
-                seen.insert(["completed": "superwall", "renewed": "renovação", "refunded": "reembolso", "canceled": "cancelamento"][kind]!)
-                if repeating != nil { seen.insert("aviso repetido") }
+        /// What the ledger says of a report that was just made, followed on the wire.
+        private func follow(_ report: Int, _ action: String) async {
+            reports[report].after = Date().timeIntervalSince1970 * 1000
+            if ledger.queue.filter({ !$0.isAside }).count >= 50, ledger.batcherOn { seen.insert("fila cheia") }
+            switch ledger.deliver(report) {
+            case .sent: await bind([report], held: false)
+            case .held: seen.insert(app.emitter == nil ? "venda antes de iniciar" : "venda entre fullReset e o início")
+            case .dropped: if ledger.gone[report] == "repetida" { seen.insert("a mesma compra de novo, com ela na fila") }
             }
-            let index = sales.count
-            sales.append(Sale(kind: kind, tx: tx, product: product, before: (Date().timeIntervalSince1970 * 1000).rounded(.down)))
-            if fromStore.contains(kind) {
-                app.emitter?.emitTransactionUpdate(type: kind, productId: product, transactionId: tx)
-            } else if bought {
-                store.sell(.init(tx: tx, product: product, verified: true))
-                await buy(tx, product)
-            } else {
-                let (amount, currency) = PurchaseQueueLotteryTests.products[product]!
-                app.batcher.enqueue(name: "transaction", properties: [
-                    "type": AnyCodable(kind), "transaction_id": AnyCodable(tx), "product_id": AnyCodable(product),
-                    "amount": AnyCodable(amount), "currency": AnyCodable(currency),
-                ], priority: .critical)
-            }
-            sales[index].after = Date().timeIntervalSince1970 * 1000
-            let action = "sale \(tx) \(bought ? "by IAPService" : kind)"
-            if ledger.queue.count >= 50, ledger.batcherOn { seen.insert("teto de 50 na fila") }
-            if ledger.deliver(index) {
-                if bought { ledger.open.insert(index) }
-                await bind([index], held: false)
-            } else {
-                seen.insert(app.emitter == nil ? "venda antes de iniciar" : "venda entre fullReset e o início")
-                if ledger.held.count == 50, ledger.gone.values.contains("teto da espera") { seen.insert("51 à espera do início") }
-            }
+            if ledger.held.count == 50, ledger.gone.values.contains("teto da espera") { seen.insert("51 à espera do início") }
             await check(action)
         }
 
-        /// What `IAPService.purchase()` does once the store sold and Apple verified.
-        private func buy(_ tx: String, _ product: String) async {
+        private func product() -> String { PurchaseQueueLotteryTests.products.keys.sorted().randomElement(using: &random)! }
+
+        func sale() async {
+            var kinds = ["superwall", "superwall", "superwall sem prioridade", "compra", "compra", "teste grátis"]
+            if app.emitter != nil { kinds += ["renovação sem produto em memória", "renovação com produto em memória", "renovação sem preço", "reembolso", "cancelamento"] }
+            let kind = kinds.randomElement(using: &random)!
+            switch kind {
+            case "compra", "teste grátis": await buy(trial: kind == "teste grátis")
+            case "superwall", "superwall sem prioridade": await superwall(priority: kind == "superwall" ? .critical : .normal)
+            default:
+                seen.insert(kind)
+                let type = ["reembolso": "refunded", "cancelamento": "canceled"][kind] ?? "renewed"
+                await notice(type, nextTx(), product(), isPriced: kind != "renovação sem preço", isLoaded: kind == "renovação com produto em memória")
+            }
+        }
+
+        /// The Superwall bridge, or the app itself.
+        private func superwall(priority: EventPriority) async {
+            seen.insert(priority == .critical ? "superwall" : "venda sem prioridade")
+            let tx = nextTx(), product = product(), (amount, currency) = PurchaseQueueLotteryTests.products[product]!
+            let report = add("completed", tx, product, person: app.isIdentified ? person : nil, fromStore: false)
+            app.batcher.enqueue(name: "transaction", properties: [
+                "type": AnyCodable("completed"), "transaction_id": AnyCodable(tx), "product_id": AnyCodable(product),
+                "amount": AnyCodable(amount), "currency": AnyCodable(currency),
+            ], priority: priority)
+            await follow(report, "sale \(tx) by Superwall")
+        }
+
+        /// A critical event that is not a sale.
+        func event() async {
+            seen.insert("evento que não é venda")
+            let tx = nextTx(), report = add("evento", tx, "-", person: ledger.batcherOn ? person : nil, fromStore: false)
+            app.batcher.enqueue(name: "lifecycle", properties: ["type": AnyCodable("evento"), "tx_id": AnyCodable(tx)], priority: .critical)
+            await follow(report, "event \(tx)")
+        }
+
+        /// What `Transaction.updates` brings, with the price that comes inside the transaction.
+        private func notice(_ type: String, _ tx: String, _ product: String, isPriced: Bool = true, isLoaded: Bool = false) async {
+            guard let emitter = app.emitter else { return }
+            app.loaded = isLoaded ? product : nil
             let (amount, currency) = PurchaseQueueLotteryTests.products[product]!
-            let service = app.service, store = self.store, erasures = UserDataErasure.count
-            Task {
-                await UserDataErasure.asked.withValue(erasures) {
-                    await service.settle(purchase: Self.purchase(tx, product), amount: Decimal(string: "\(amount)")!, currency: currency, paywallId: nil, variantId: nil) { await store.finish(tx) }
+            let isSale = type == "renewed" || type == "trial_started"
+            let report = add(type, tx, product, person: isSale || ledger.batcherOn ? person : nil, isPriced: isPriced, fromStore: true)
+            emitter.emitTransactionUpdate(
+                type: type, productId: product, transactionId: tx,
+                amount: isPriced ? (type == "trial_started" ? 0 : amount) : nil, currency: isPriced ? currency : nil
+            )
+            await follow(report, "\(type) \(tx)")
+        }
+
+        func repeatTheLastNotice() async {
+            guard let last = reports.last(where: { ["renewed", "refunded", "canceled"].contains($0.kind) && !$0.tx.hasPrefix("3") }), app.emitter != nil else { return }
+            seen.insert("aviso repetido")
+            await notice(last.kind, last.tx, last.product, isPriced: last.isPriced)
+        }
+
+        /// `IAPService.purchase()` from the sheet on: the store sells, and Apple verifies.
+        private func buy(trial: Bool) async {
+            let tx = nextTx(), product = product(), (amount, currency) = PurchaseQueueLotteryTests.products[product]!
+            app.loaded = chance(50) ? product : nil
+            seen.insert(trial ? "teste grátis" : "compra pelo IAPService \(app.loaded == nil ? "sem" : "com") produto carregado")
+            var buyer = app.isIdentified ? person : nil
+            if chance(25) {
+                seen.insert("troca de usuário com a folha da loja aberta")
+                switch Int.random(in: 0..<4, using: &random) {
+                case 0: await fullReset()
+                case 1:
+                    await deleteUserData()
+                    buyer = nil
+                default: await reset()
                 }
             }
-            // Waiting for the start, the event has to be there before the story goes on.
-            if !ledger.batcherOn, !(await wait { !store.open.contains(tx) }) { error = error ?? "\(tx) was never finished" }
+            let service = app.service, store = self.store, erasures = UserDataErasure.count, sentBuyer = buyer
+            store.sell(.init(tx: tx, product: product, trial: trial, verified: true))
+            ledger.open.insert(tx)
+            let settling = Task {
+                await UserDataErasure.asked.withValue(erasures) {
+                    await service.settle(
+                        purchase: Self.purchase(tx, product),
+                        price: StorePrice(amount: trial ? 0 : Decimal(string: "\(amount)"), currency: currency, isFreeTrial: trial),
+                        buyer: sentBuyer, paywallId: nil, variantId: nil
+                    ) { await store.finish(tx) }
+                }
+            }
+            guard app.isIdentified else {
+                seen.insert("compra sem pessoa ainda")
+                await settling.value
+                return await check("purchase \(tx) with nobody identified")
+            }
+            let report = add(trial ? "trial_started" : "completed", tx, product, person: buyer ?? person, fromStore: true)
+            // In memory until the start, the transaction stays open.
+            if ledger.batcherOn { ledger.closes[report] = tx } else { await settling.value }
+            await follow(report, "sale \(tx) by IAPService")
         }
 
         private static func purchase(_ tx: String, _ product: String) -> Purchase {
@@ -528,8 +734,8 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         func unverifiedPurchase() async {
             seen.insert("compra não verificada")
             let tx = "falsa\(store.all.count)"
-            store.sell(.init(tx: tx, product: "mensal", verified: false))
-            if (try? StoreKitManager.verified(VerificationResult.unverified(tx, .invalidSignature))) != nil { await buy(tx, "mensal") }
+            store.sell(.init(tx: tx, product: "mensal", trial: false, verified: false))
+            if (try? StoreKitManager.verified(VerificationResult.unverified(tx, .invalidSignature))) != nil { error = error ?? "\(tx) passed as verified" }
             await check("unverified purchase")
         }
 
@@ -547,22 +753,19 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         /// The first send ends, whatever the answer, and the app dies before telling the store.
         func dieBeforeFinishing() async {
             await start()
-            for _ in 0..<20 where error == nil {
-                await sale()
-                if let last = sales.indices.last, ledger.open.contains(last) { break }
-            }
-            guard let index = sales.indices.last, ledger.open.contains(index), ledger.first[index] != nil else { return }
+            await buy(trial: chance(20))
+            guard error == nil, let (report, tx) = ledger.closes.max(by: { $0.key < $1.key }), ledger.first[report] != nil else { return }
             seen.insert("morte entre emitir e fechar")
-            store.dieAt(sales[index].tx)
-            ledger.dying = index
-            while error == nil, let step = ledger.first[index] {
+            store.dieAt(tx)
+            ledger.dying = tx
+            while error == nil, let step = ledger.first[report] {
                 if step == .paused {
-                    await endPause(pauseOrder.firstIndex(of: index)!)
-                } else if let post = wire.posts.first(where: { !$0.retry && $0.seen.id == sales[index].eventId }) {
+                    await endPause(pauseOrder.firstIndex(of: report)!)
+                } else if let post = wire.posts.first(where: { bound[$0.number] == report }) {
                     await answer(post, aReply())
                 }
             }
-            if error == nil, !(await wait { self.store.isDying }) { error = "\(sales[index].tx) never got to be finished" }
+            if error == nil, ledger.reachedFinish, !(await wait { self.store.isDying }) { error = "\(tx) never got to be finished" }
             await kill()
         }
 
@@ -595,51 +798,62 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                 measure()
                 return await check("failed start")
             }
-            if failedStarts > 0 { seen.insert(failedStarts == 1 ? "início que falha uma vez" : "início que falha duas vezes") }
+            if failedStarts > 0 { seen.insert("início que falha") }
             failedStarts = 0
             if ledger.crossed { seen.insert("início antes da resposta") }
-            let life = app.life, wire = self.wire
+            let wire = self.wire
             measure()
             await PendingRetry.shared.initialize { _, body, _ in
-                let reply = await wire.send(body, life: life, retry: true)
+                let reply = await wire.send(body, retry: true)
                 return (ok: reply.status == 200, status: reply.status)
             }
             ledger.queueOn = true
             ledger.process("pela abertura")
             await check("start of the queue")
+            app.isIdentified = true
             if chance(20) { await sale() }
+            // The app may have called `fullReset()` in there.
+            guard ledger.queueOn else { return await start() }
 
             let deps = QueueDeps(getAppKey: { "pk_test" }, isDebug: { false }, post: { _, body, _ in
-                let reply = await wire.send(body, life: life, retry: false)
+                let reply = await wire.send(body, retry: false)
                 if reply.status == 0 { throw URLError(.networkConnectionLost) }
                 return HttpResponse<Data>(ok: reply.status == 200, status: reply.status, data: Data(), headers: [:])
             })
             let released = ledger.held
             ledger.held = []
+            ledger.handed += released.count
             ledger.batcherOn = true
+            for report in released where reports[report].person == nil { reports[report].person = person }
+            let leaving = released.filter { !ledger.isRepeated($0) }
+            for report in released where !leaving.contains(report) { ledger.gone[report] = "repetida" }
             app.batcher.initialize(
-                post: { await postWithQueue(deps: deps, url: $0, payload: $1, label: $2, priority: $3) },
+                post: { url, body, label, priority in
+                    await wire.hand { await postWithQueue(deps: deps, url: url, payload: body, label: label, priority: priority) }
+                },
                 contextProvider: { IngestContext() },
-                distinctIdProvider: { [unowned self] in "user\(self.user)" }
+                distinctIdProvider: { [unowned self] in self.person }
             )
-            let victims = released.compactMap { ledger.reserve($0) }
             trace.append("release of \(released.count)")
-            await bind(released, held: true)
-            let order = disk().order
-            ledger.reorder(order.compactMap { id in sales.firstIndex { $0.eventId == id } }, released: released, victims: victims)
-            let opened = app.emitter == nil
-            if opened {
-                app.emitter = TransactionEmitter(
-                    batcher: app.batcher,
-                    productProvider: { id in
-                        PurchaseQueueLotteryTests.products[id].map { TestFactories.makeProduct(productId: id, priceValue: $0.0, currency: $0.1) }
-                    },
-                    distinctIdProvider: { "user" }
-                )
+            await bind(leaving, held: true)
+            if error == nil {
+                // Two notices of the same transaction look the same on the disk. The older one left first.
+                var left = ledger.queue.map { ($0.report, row($0)) } + leaving.map { ($0, reports[$0].row) }
+                error = ledger.release(leaving, kept: disk().order.reversed().compactMap { row in
+                    left.lastIndex { $0.1 == row }.map { left.remove(at: $0).0 }
+                }.reversed())
             }
+            let isFirst = app.emitter == nil
+            if isFirst { app.emitter = app.makeEmitter() }
             await check("start of the batcher")
-            // `Transaction.updates` brings back, once per launch, what the app did not finish.
-            if opened { for sale in ledger.open.sorted() { await self.sale(repeating: sale, as: "renewed") } }
+            // `Transaction.updates` brings back what the app did not finish: once per launch, and maybe
+            // again when `initialize()` starts to listen anew.
+            guard isFirst || chance(50) else { return }
+            for tx in ledger.open.sorted() where error == nil {
+                guard let sold = store.all.first(where: { $0.tx == tx }) else { continue }
+                seen.insert("a loja entrega de novo o que não foi fechado")
+                await notice(sold.trial ? "trial_started" : "renewed", tx, sold.product)
+            }
         }
 
         func reset() async {
@@ -649,7 +863,8 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
 
         func fullReset() async {
-            if ledger.first.values.contains(where: { _ in true }) { seen.insert("fullReset no primeiro envio") }
+            seen.insert("fullReset")
+            if !ledger.first.isEmpty { seen.insert("fullReset no primeiro envio") }
             if !ledger.pass.isEmpty, ledger.queueOn { seen.insert("fullReset no reenvio \(ledger.passTrigger)") }
             user += 1
             await PendingRetry.shared.dispose()
@@ -663,31 +878,37 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             seen.insert("deleteUserData")
             if !ledger.held.isEmpty { seen.insert("deleteUserData com venda à espera do início") }
             if !ledger.pass.isEmpty { seen.insert("deleteUserData no reenvio") }
+            if ledger.queue.contains(where: { $0.refused != nil }) { seen.insert("deleteUserData com venda recusada") }
             if ledger.first.values.contains(.paused) { seen.insert("deleteUserData entre duas tentativas") }
-            if ledger.first.values.contains(.posting(1)) { seen.insert("deleteUserData no primeiro envio") }
             app.batcher.beginErasure()
             await PendingRetry.shared.clear()
-            outBeforeErase = wire.posts
-            for sale in ledger.queue.map(\.sale) + ledger.first.keys + ledger.pass { erased.insert(sales[sale].eventId ?? "?") }
+            outBeforeErase = Set(wire.posts.map(\.number))
+            for report in ledger.queue.map(\.report) + ledger.first.keys + ledger.pass { erased.insert(reports[report].row) }
             ledger.erase()
             user += 1
             await check("deleteUserData")
         }
 
+        private func accept(_ seen: Seen, _ report: Int) {
+            accepted[report, default: 0] += 1
+            if let wrong = server.accept(seen, isSale: ledger.isSale(report)) { error = error ?? wrong }
+        }
+
         /// The process dies. The server may have accepted what was on the wire.
         func kill() async {
             seen.insert("app morto e reaberto")
-            if !ledger.held.isEmpty { seen.insert("app morto com venda à espera do início (perde, sai na conta)") }
+            if !ledger.held.isEmpty { seen.insert("app morto com venda à espera do início") }
             for post in wire.posts where chance(50) {
-                accepted[post.seen.id, default: 0] += 1
-                mayRepeat.insert(post.seen.id)
+                guard let report = post.retry ? ledger.pass.first : bound[post.number], !ledger.isSale(report) || reports[report].isPriced else { continue }
+                accept(post.seen, report)
+                mayRepeat.insert(report)
             }
             wire.bury()
             store.dieAt(nil)
             pauseOrder = []
             ledger.kill()
             failedStarts = 0
-            app = App(life: app.life + 1)
+            app = makeApp()
             await PendingRetry.shared.relaunchForTesting(storage: NativeStorage(service: "sorteio", defaults: defaults))
             NetworkMonitor.shared.dispose()
             RetryCircuitBreaker.shared.reset()
@@ -695,53 +916,68 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
 
         func advance(_ ms: Double) async {
+            if ms < 0 {
+                seen.insert("relógio atrasado")
+                clockIsBack = true
+            }
             wire.advance(ms)
             ledger.now += ms
             if ledger.queueOn {
                 Task { await PendingRetry.shared.process() }
                 ledger.process("pelo relógio")
             }
-            await check("+\(Int(ms / 1_000)) s")
+            await check("\(ms < 0 ? "" : "+")\(Int(ms / 1_000)) s")
         }
 
-        func aReply(_ statuses: [Int] = [200, 200, 200, 400, 429, 503, 0, -1]) -> Reply {
+        private static let answers = [200, 200, 200, 200, 400, 401, 404, 422, 429, 503, 0, -1]
+
+        func aReply(_ statuses: [Int] = Story.answers) -> Reply {
             var status = statuses.randomElement(using: &random)!
             if !ledger.online, status > 0 { status = [0, -1].randomElement(using: &random)! }
             seen.insert([0: "queda", -1: "resposta perdida"][status] ?? "resposta \(status)")
             return status == -1 ? Reply(0, accepted: true) : Reply(status)
         }
 
-        func answer(_ post: Wire.Post, _ reply: Reply) async {
-            let id = post.seen.id
-            guard let sale = sales.firstIndex(where: { $0.eventId == id }) else { return }
-            if reply.accepted {
-                if accepted[id] != nil, !mayRepeat.contains(id) { error = error ?? "ACCEPTED TWICE \(post.seen.line)" }
-                accepted[id, default: 0] += 1
-                if reply.status != 200 { mayRepeat.insert(id) }
+        func answer(_ post: Wire.Post, _ wanted: Reply) async {
+            guard let report = post.retry ? ledger.pass.first : bound[post.number] else {
+                error = error ?? "nobody knows \(post.seen.row)"
+                return
             }
+            var reply = wanted
+            // The server has no use for a sale without a price.
+            if ledger.isSale(report), !reports[report].isPriced, reply.accepted { reply = reply.status == 200 ? Reply(400) : Reply(0, accepted: false) }
+            if reply.accepted {
+                if accepted[report] != nil, !mayRepeat.contains(report) { error = error ?? "ACCEPTED TWICE \(post.seen.line)" }
+                accept(post.seen, report)
+                if reply.status != 200 { mayRepeat.insert(report) }
+            }
+            let attempts = ledger.index(report).map { ledger.queue[$0].attempts } ?? 0
             if post.retry {
                 if ledger.crossed, !ledger.queueOn { seen.insert("início depois da resposta") }
                 ledger.answerRetry(reply)
-                if ledger.gone[sale] == "desistiu" { seen.insert("desiste após dois reenvios") }
+                if attempts >= 2, ledger.isSale(report) { seen.insert("venda além do segundo reenvio") }
             } else {
-                ledger.answerFirst(sale, reply)
-                if ledger.first[sale] == .paused { pauseOrder.append(sale) }
+                ledger.answerFirst(report, reply)
+                if ledger.first[report] == .paused { pauseOrder.append(report) }
             }
+            if let index = ledger.index(report), ledger.queue[index].refused != nil { refusedOnce.insert(report) }
             wire.answer(post, reply)
             await check("answer \(reply.status)\(reply.accepted && reply.status == 0 ? " lost" : "") to \(post.retry ? "retry" : "first") \(post.seen.tx)")
         }
 
         func endPause(_ index: Int) async {
-            let sale = pauseOrder.remove(at: index), stopped = ledger.stopped.contains(sale)
-            ledger.first[sale] = stopped ? nil : .posting(2)
-            ledger.closeIfSent(sale)
+            let report = pauseOrder.remove(at: index), isStopped = ledger.stopped.contains(report)
+            ledger.first[report] = isStopped ? nil : .posting(2)
+            if isStopped { ledger.close(report, safe: true) }
             wire.endPause(index)
-            if stopped {
+            if isStopped {
                 stoppedInThePause += 1
                 // Time for an attempt that must not come to reach the wire.
                 for _ in 0..<50 { await Task.yield() }
+            } else if await wait(until: { !self.unbound().isEmpty }), let post = unbound().first {
+                bound[post.number] = report
             }
-            await check("\(stopped ? "no " : "")second attempt of \(sales[sale].tx)")
+            await check("\(isStopped ? "no " : "")second attempt of \(reports[report].tx)")
         }
 
         // MARK: Scenes
@@ -752,19 +988,21 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         }
 
         /// Answers everything in progress, including what each answer starts.
-        func answerAll(_ statuses: [Int] = [200, 200, 200, 400, 429, 503, 0, -1]) async {
-            for _ in 0..<400 where error == nil {
+        func answerAll(_ statuses: [Int] = Story.answers) async {
+            for _ in 0..<1_500 where error == nil {
                 if let post = wire.posts.first { await answer(post, aReply(statuses)) } else if !pauseOrder.isEmpty { await endPause(0) } else { return }
             }
         }
 
         func noise() async {
-            guard chance(35) else { return }
-            switch Int.random(in: 0..<8, using: &random) {
+            guard chance(40) else { return }
+            switch Int.random(in: 0..<10, using: &random) {
             case 0...3: await someAnswer()
             case 4: await network(!ledger.online)
             case 5: await advance([30_000, 61_000, 301_000].randomElement(using: &random)!)
             case 6: await reset()
+            case 7: await event()
+            case 8: if !clockIsBack { await advance(-365 * 86_400_000) }
             default: await sale()
             }
         }
@@ -783,7 +1021,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             await start()
             await network(true)
             await someSales()
-            await answerAll([429, 503, 0, -1])
+            await answerAll([401, 404, 429, 503, 0, -1])
             if resend == "rede" {
                 await network(false)
                 await advance(301_000)
@@ -817,13 +1055,14 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                 await resetInTheMiddle()
             case 2, 3:
                 await dueSales(resend: "relógio")
+                if chance(40) { for _ in 0..<3 { await answerAll([401, 404, 429, 503, 0]); await advance(301_000) } }
                 await resetInTheMiddle()
             case 4, 5:
                 await dueSales(resend: "rede")
                 await resetInTheMiddle()
             case 6, 7:
                 if chance(50) { await kill() } else { await fullReset() }
-                if chance(35) { for _ in 0..<51 { await sale() } }
+                if chance(20) { for _ in 0..<51 { if chance(85) { await superwall(priority: .critical) } else { await event() } } }
                 await someSales()
                 if chance(35) {
                     await kill()
@@ -851,50 +1090,91 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                 await start()
                 if chance(50) { await resetInTheMiddle() }
             }
-            if chance(30), let last = sales.indices.last, sales[last].tx.hasPrefix("tx") { await sale(repeating: last) }
+            if chance(30) { await repeatTheLastNotice() }
             if chance(15) { await unverifiedPurchase() }
             if chance(15) { await dieBeforeFinishing() }
-            if chance(20) { await restore() }
+            if chance(15) { await restore() }
             await noise()
         }
 
-        /// What 2.11.2 left on the disk: some sales and validations, or almost the 50 that fit.
-        func fillTheDisk(_ count: ClosedRange<Int>, dueInMs: Double) async {
-            seen.insert(count.upperBound == 50 ? "fila quase cheia de outra abertura" : "fila curta de outra abertura")
-            var items: [[String: Any]] = []
-            for n in 0..<Int.random(in: count, using: &random) {
-                var sale = Sale(kind: "completed", tx: "old\(n)", product: "mensal", before: 0)
-                sale.eventId = "event-old\(n)"
-                sale.line = "old\(n)|completed|mensal|19.9|BRL|user0"
-                sales.append(sale)
-                let old = n % 7 == 1, dead = old || n % 17 == 3, attempts = n % 2
-                if old {
-                    seen.insert("item antigo de validate na fila")
-                    sales[n].eventId = "validate-old\(n)"
-                    sales[n].line = "old\(n)"
-                }
-                let body: [String: Any] = [
-                    "context": ["distinct_id": "user0"],
-                    "events": [["id": sale.eventId!, "ts": 1, "name": "transaction", "payload": [
-                        "transaction_id": sale.tx, "type": "completed", "product_id": "mensal", "amount": 19.9, "currency": "BRL",
-                    ] as [String: Any]] as [String: Any]],
-                ]
-                let data = old ? Data("validate-old\(n)|old\(n)".utf8) : (try? JSONSerialization.data(withJSONObject: body)) ?? Data()
-                var item: [String: Any] = [
-                    "id": "old\(n)", "url": old ? PurchaseQueueLotteryTests.oldRoute : "/sdk/ingest/batch", "headers": ["X-App-Key": "pk_test"],
-                    "attempts": attempts, "body": data.base64EncodedString(), "nextAt": ledger.now + dueInMs, "inFlight": n % 5 == 0,
-                ]
-                if dead, !old { item["deadLetter"] = true }
-                items.append(item)
-                ledger.queue.append(Ledger.Item(sale: n, attempts: attempts, nextAt: ledger.now + dueInMs, dead: dead))
+        /// What 2.11.2 left on the disk, and what each item has to be once 2.11.3 has read it.
+        func fillTheDisk(_ count: Int, only: String?) async {
+            var raw: [Any] = []
+            let due = ledger.now + 299_000
+            func put(_ id: String, _ url: String, _ body: Data, _ more: [String: Any] = [:]) {
+                raw.append(["id": id, "url": url, "headers": ["X-App-Key": "pk_test"], "attempts": raw.count % 2, "body": body.base64EncodedString(),
+                            "nextAt": due, "inFlight": raw.count % 5 == 0].merging(more) { $1 } as [String: Any])
             }
-            let raw = (try? JSONSerialization.data(withJSONObject: items)).flatMap { String(data: $0, encoding: .utf8) }
-            defaults.set(raw, forKey: key)
-            await check("disk of another launch")
+            func wait(_ report: Int, _ attempts: Int, _ nextAt: Double, dead: Bool = false, unpriced: Bool = false) {
+                ledger.queue.append(.init(report: report, attempts: attempts, nextAt: nextAt, dead: dead, unpriced: unpriced))
+            }
+            func validation(_ tx: String, _ product: String, _ price: Double, _ currency: String, _ receipt: [String: Any]) -> Data {
+                let signed = try! JSONSerialization.data(withJSONObject: receipt.merging(["purchaseDate": due - 400_000]) { a, _ in a }).base64EncodedString()
+                    .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+                return try! JSONSerialization.data(withJSONObject: [
+                    "platform": "ios", "receipt_data": "e30.\(signed).c2ln", "product_id": product, "transaction_id": tx, "price_local": price,
+                    "currency": currency, "country": "BR", "distinct_id": "user0",
+                ] as [String: Any])
+            }
+
+            for n in 0..<count {
+                let tx = "\(3_000_000_000_000_000 + n)", product = product(), (amount, currency) = PurchaseQueueLotteryTests.products[product]!
+                let attempts = raw.count % 2
+                let old = PurchaseQueueLotteryTests.oldRoute, batch = "/sdk/ingest/batch"
+                let kind = only ?? ["venda", "venda", "venda morta", "validação", "validação de restore", "validação sem preço", "validação repetida", "validação de teste", "evento", "evento morto", "corrompido"]
+                    .randomElement(using: &random)!
+                let dead: [String: Any] = chance(50) ? ["deadLetter": true] : [:]
+                switch kind {
+                case "venda", "venda morta", "evento", "evento morto":
+                    let isSale = kind.hasPrefix("venda"), isDead = kind.hasSuffix("morta") || kind.hasSuffix("morto")
+                    let report = add(isSale ? "completed" : "evento", tx, isSale ? product : "-", person: "user0", fromStore: false)
+                    reports[report].eventId = "event-\(tx)"
+                    let payload: [String: Any] = isSale
+                        ? ["type": "completed", "transaction_id": tx, "product_id": product, "amount": amount, "currency": currency]
+                        : ["type": "evento", "tx_id": tx]
+                    put("item\(n)", batch, try! JSONSerialization.data(withJSONObject: [
+                        "context": ["distinct_id": "user0"], "events": [["id": "event-\(tx)", "ts": 1, "name": isSale ? "transaction" : "lifecycle", "payload": payload] as [String: Any]],
+                    ] as [String: Any]), isDead ? ["deadLetter": true] : [:])
+                    wait(report, attempts, isSale && isDead ? 0 : due, dead: isDead && !isSale)
+                    if isSale, isDead { seen.insert("venda em deadLetter da regra antiga") }
+                case "validação", "validação de teste":
+                    let isTrial = kind == "validação de teste"
+                    let report = add(isTrial ? "trial_started" : "completed", tx, product, person: "user0", fromStore: true)
+                    reports[report].eventId = Self.event(tx)
+                    var receipt: [String: Any] = kind == "validação" ? [:] : ["price": isTrial ? 0 : (amount * 1_000).rounded(), "currency": currency]
+                    if isTrial { receipt["offerDiscountType"] = "FREE_TRIAL" }
+                    put("item\(n)", old, validation(tx, product, amount, currency, receipt), dead)
+                    wait(report, 0, 0)
+                    seen.insert("item antigo de validate\(dead.isEmpty ? "" : " em deadLetter")")
+                case "validação sem preço", "validação de restore":
+                    let report = add("completed", tx, product, person: "user0", isPriced: false, fromStore: true)
+                    reports[report].eventId = "item\(n)"
+                    put("item\(n)", old, kind == "validação sem preço" ? validation(tx, product, 0, "USD", ["price": amount * 1_000, "currency": currency]) : validation(tx, product, amount, currency, ["purchaseDate": due - 90_000_000]), dead)
+                    wait(report, attempts, due, dead: true, unpriced: true)
+                    seen.insert("item antigo de validate sem preço ou de restore")
+                case "validação repetida":
+                    guard let same = ledger.queue.last(where: { !$0.unpriced && ledger.isSale($0.report) }).map({ reports[$0.report] }) else { continue }
+                    let (amount, currency) = PurchaseQueueLotteryTests.products[same.product]!
+                    put("item\(n)", old, validation(same.tx, same.product, amount, currency, [:]), dead)
+                    seen.insert("item antigo de validate de venda já na fila")
+                default:
+                    raw.append(["id": "item\(n)", "body": n] as [String: Any])
+                    seen.insert("item corrompido na fila")
+                }
+            }
+            if let only = only { seen.insert("fila cheia, só \(only)") }
+            let text = String(data: try! JSONSerialization.data(withJSONObject: raw), encoding: .utf8)
+            for _ in 0..<(chance(30) ? 2 : 1) {
+                // Twice: the app died before the disk took the conversion.
+                defaults.set(text, forKey: key)
+                await PendingRetry.shared.relaunchForTesting(storage: NativeStorage(service: "sorteio", defaults: defaults))
+                await check("disk of 2.11.2 with \(count)")
+            }
         }
 
         func run() async {
             let wire = self.wire
+            _ = printed.take()
             PendingRetry.nowMs = { wire.readClock() }
             RetryTiming.sleep = { _ in await wire.pause() }
             defaults.removeObject(forKey: key)
@@ -902,8 +1182,11 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             RetryCircuitBreaker.shared.reset()
             await PendingRetry.shared.relaunchForTesting(storage: NativeStorage(service: "sorteio", defaults: defaults))
 
-            if chance(30) { await fillTheDisk(48...50, dueInMs: 7_200_000) } else if chance(45) { await fillTheDisk(2...5, dueInMs: 0) }
-            let left = defaults.string(forKey: key)
+            if chance(30) {
+                await fillTheDisk(Int.random(in: 48...50, using: &random), only: ["venda", "evento", nil].randomElement(using: &random)!)
+            } else if chance(70) {
+                await fillTheDisk(Int.random(in: 3...8, using: &random), only: nil)
+            }
             for _ in 0..<Int.random(in: 4...7, using: &random) where error == nil { await scene() }
 
             // The end every app hopes for: open, online and with a healthy server.
@@ -912,14 +1195,16 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             await network(true)
             for _ in 0..<4 where error == nil {
                 await answerAll([200])
-                await advance(7_300_000)
+                await advance(366 * 86_400_000)
             }
             if error == nil, ledger.queue.contains(where: { !$0.dead }) { error = "still on the disk at the end: \(ledger.queue)" }
-            let end = defaults.string(forKey: key) ?? "[]"
-            for item in (try? JSONSerialization.jsonObject(with: Data(end.utf8)) as? [[String: Any]]) ?? [] where end != left {
-                if item["url"] as? String == PurchaseQueueLotteryTests.oldRoute, item["deadLetter"] as? Bool != true { error = error ?? "the old route is not marked on the disk" }
-            }
             if let asked = MockURLProtocol.capturedRequests.first { error = error ?? "IAPService asked for \(asked.url?.path ?? "?")" }
+
+            // Every sale the rules let go, and every one the server refused, was printed without debug.
+            let lines = printed.take()
+            func wasPrinted(_ word: String, _ report: Int) -> Bool { lines.contains { $0.contains(word) && $0.contains(reports[report].tx) } }
+            for (report, why) in ledger.gone where why.hasPrefix("teto") && !wasPrinted("PERDA", report) { error = error ?? "\(reports[report].line) left without a word (\(why))" }
+            for report in refusedOnce where !wasPrinted("RECUSADA", report) { error = error ?? "\(reports[report].line) was refused without a word" }
         }
     }
 
@@ -947,20 +1232,21 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
         MockURLProtocol.reset()
+        let printed = Printed()
         var appeared: [String: Int] = [:], wrong: [String: Int] = [:], gone: [String: Int] = [:]
         var stories = 0, handed = 0, errors = 0, stopped = 0
         for number in only.map({ $0...$0 }) ?? 0...(count - 1) {
-            let story = Story(seed: seed &+ UInt64(number) &* 1_000_003, defaults: defaults)
+            let story = Story(seed: seed &+ UInt64(number) &* 1_000_003, defaults: defaults, printed: printed)
             await story.run()
             stories += 1
-            handed += story.sales.count
+            handed += story.reports.count
             stopped += story.stoppedInThePause
             for why in story.ledger.gone.values { gone[why, default: 0] += 1 }
             for situation in story.seen {
                 appeared[situation, default: 0] += 1
                 if story.error != nil { wrong[situation, default: 0] += 1 }
             }
-            if only != nil { print(story.trace.joined(separator: "\n")) }
+            if only != nil { FileHandle.standardError.write(Data((story.trace.joined(separator: "\n") + "\n").utf8)) }
             if let error = story.error {
                 errors += 1
                 XCTFail("story \(number) of seed \(seed): \(error)\n  \(story.trace.suffix(25).joined(separator: " > "))")
@@ -968,12 +1254,13 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             }
         }
 
+        printed.stop()
         for (situation, times) in appeared.sorted(by: { $0.key < $1.key }) {
             print("situação: \(situation) | apareceu em \(times) de \(stories) | errou em \(wrong[situation] ?? 0)")
         }
         print("saída prevista pelas regras: \(gone.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }.joined(separator: ", "))")
         print("envio parado entre duas tentativas pelo deleteUserData: \(stopped)")
-        print("total: historias=\(stories) vendas=\(handed) erros=\(errors) semente=\(seed)")
+        print("total: historias=\(stories) avisos=\(handed) erros=\(errors) semente=\(seed)")
     }
 }
 

@@ -31,7 +31,7 @@ import PaywalloSDK
 
 - **Paywalls & campanhas** — apresentação, preload e placements
 - **Assinaturas & IAP** — compra, restore, status
-- **Analytics** — 7 famílias de eventos canônicas; evento posta direto, com retry durável só para os críticos
+- **Analytics** — 7 famílias de eventos canônicas; evento posta direto, com retry durável só para os críticos; venda é reenviada até o servidor aceitar
 - **Atribuição** — deferred match com retry, SKAdNetwork, bridges Meta/Superwall
 - **Identidade** — identify, install tracking com classificação, LGPD/GDPR erase
 - **Onboarding**, **sessão/lifecycle** e **push notifications (APNs)**

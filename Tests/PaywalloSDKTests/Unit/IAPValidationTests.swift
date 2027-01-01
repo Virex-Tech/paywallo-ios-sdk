@@ -21,10 +21,11 @@ private final class IAPSpyBatcher: EventBatcherProtocol {
 /// The only lines that know how a version settles a sale: on 2.11.2 the same tests run with the body
 /// of this function calling `validateAndSettle`.
 private extension IAPService {
-    func sell(_ id: String, _ product: String, _ amount: Double, _ currency: String, finish: @escaping () async -> Void) async {
+    func sell(_ id: String, _ product: String, _ amount: Double, _ currency: String, trial: Bool = false, buyer: String? = nil, finish: @escaping () async -> Void) async {
         await settle(
             purchase: Purchase(productId: product, transactionId: id, transactionDate: 0, receipt: "jws", platform: .ios),
-            amount: Decimal(string: "\(amount)")!, currency: currency, paywallId: "pw_1", variantId: "var_1", finish: finish
+            price: StorePrice(amount: Decimal(string: "\(amount)"), currency: currency, isFreeTrial: trial),
+            buyer: buyer, paywallId: "pw_1", variantId: "var_1", finish: finish
         )
     }
 }
@@ -146,15 +147,79 @@ final class IAPValidationTests: XCTestCase {
     }
 
     /// `fullReset()` with the store sheet open: the sale waits and leaves with the next `initialize()`.
+    /// It is only in memory, so the transaction stays open: killed before that, StoreKit still has it.
     func testSale_duringAFullReset_leavesWithTheNextStart() async throws {
         serve(200)
         batcher.dispose()
-        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") {}
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL") { XCTFail("finished with the sale only in memory") }
         XCTAssertEqual(MockURLProtocol.capturedRequests.count, 0)
 
         start()
         for _ in 0..<500 where requests(to: "/sdk/ingest/batch") == 0 { try await Task.sleep(nanoseconds: 2_000_000) }
         XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["completed txn_001 com.test.pro 19.9 BRL pw_1 var_1"])
+    }
+
+    /// A bought, and B was the user before the sheet closed.
+    func testSale_leavesUnderTheNameOfWhoOpenedTheSheet() async {
+        serve(200)
+        await service.sell("txn_001", "com.test.pro", 19.9, "BRL", buyer: "A") {}
+        await service.sell("txn_002", "com.test.pro", 19.9, "BRL") {}
+        let people = MockURLProtocol.capturedRequests.compactMap(bodyData).map { body -> String in
+            let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any]
+            return (json?["context"] as? [String: Any])?["distinct_id"] as? String ?? "-"
+        }
+        XCTAssertEqual(people, ["A", "distinct_1"])
+    }
+
+    /// Nothing was charged yet: the full price would count as revenue.
+    func testFreeTrial_isNotASaleAtFullPrice() async {
+        serve(200)
+        await service.sell("txn_001", "com.test.pro", 0, "USD", trial: true) {}
+        XCTAssertEqual(sales(in: MockURLProtocol.capturedRequests.compactMap(bodyData)), ["trial_started txn_001 com.test.pro 0 USD pw_1 var_1"])
+    }
+
+    /// The app put its own `EventBatcherProtocol` in between, and its `enqueue` returns before the POST.
+    func testSale_throughABatcherOfTheApp_isOnDiskBeforeItIsFinished() async {
+        final class Bridge: EventBatcherProtocol {
+            let batcher: EventBatcher
+            init(_ batcher: EventBatcher) { self.batcher = batcher }
+            func enqueue(name: String, properties: [String: AnyCodable], priority: EventPriority, timestamp: TimeInterval?) {
+                batcher.enqueue(name: name, properties: properties, priority: priority, timestamp: timestamp)
+            }
+            func flush() async {}
+            func dispose() {}
+        }
+        serve(503)
+        var onDisk: [String] = []
+        await makeService(Bridge(batcher)).sell("txn_001", "com.test.pro", 19.9, "BRL") { [self] in
+            onDisk = sales(in: await PendingRetry.shared.snapshot().map(\.body))
+        }
+        XCTAssertEqual(onDisk, ["completed txn_001 com.test.pro 19.9 BRL pw_1 var_1"])
+    }
+
+    /// StoreKit hands over again what was not finished: the same event, which the server already has. It
+    /// does not even leave while the first one waits on the disk.
+    func testTheSamePurchaseHandedOverAgain_isTheSameEvent() async throws {
+        let emitter = TransactionEmitter(batcher: batcher, productProvider: { _ in nil }, distinctIdProvider: { "B" })
+        serve(503)
+        await service.sell("2000000000000001", "com.test.pro", 19.9, "BRL") {}
+        let attempts = MockURLProtocol.capturedRequests.count
+        emitter.emitTransactionUpdate(type: "renewed", productId: "com.test.pro", transactionId: "2000000000000001", amount: 19.9, currency: "BRL")
+        try await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(MockURLProtocol.capturedRequests.count, attempts)
+        let waiting = await PendingRetry.shared.snapshot()
+        XCTAssertEqual(waiting.count, 1)
+
+        await PendingRetry.shared.clear()
+        MockURLProtocol.reset()
+        serve(200)
+        emitter.emitTransactionUpdate(type: "renewed", productId: "com.test.pro", transactionId: "2000000000000001", amount: 19.9, currency: "BRL")
+        emitter.emitTransactionUpdate(type: "renewed", productId: "com.test.pro", transactionId: "2000000000000002", amount: 19.9, currency: "BRL")
+        for _ in 0..<500 where requests(to: "/sdk/ingest/batch") < 2 { try await Task.sleep(nanoseconds: 2_000_000) }
+        let again = MockURLProtocol.capturedRequests.compactMap(bodyData).compactMap { SaleEvent(url: EventBatcher.v2BatchEndpoint, body: $0) }
+        XCTAssertEqual(again.first { $0.transactionId == "2000000000000001" }?.id, waiting.first?.sale?.id)
+        XCTAssertEqual(Set(again.map(\.id)).count, 2)
+        XCTAssertTrue(again.allSatisfy { UUID(uuidString: $0.id) != nil })
     }
 
     // MARK: - Order and what is not a sale

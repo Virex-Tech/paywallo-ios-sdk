@@ -8,7 +8,7 @@ public final class TransactionEmitter {
 
     private let batcher: EventBatcherProtocol
     /// Products already loaded by `IAPService` — used to fill in `amount`/`currency`
-    /// when the native side does not carry them (StoreKit updates never do).
+    /// when the transaction does not carry them.
     private let productProvider: (String) -> Product?
     private let distinctIdProvider: () -> String?
     private let debug: Bool
@@ -33,7 +33,7 @@ public final class TransactionEmitter {
     /// and `currency` always ship with a default: the ad platforms reject a value event
     /// without them.
     public func emitCheckoutStarted(productId: String) {
-        guard let distinctId = distinctId(), !distinctId.isEmpty else {
+        guard currentPerson() != nil else {
             log("checkout_started skipped (no distinctId)")
             return
         }
@@ -67,28 +67,24 @@ public final class TransactionEmitter {
         paywallId: String? = nil,
         variantId: String? = nil
     ) {
-        guard let props = completed(productId, transactionId, amount, currency, paywallId, variantId) else { return }
+        guard let props = sale("completed", productId, transactionId, amount, currency, paywallId, variantId) else { return }
         batcher.enqueue(name: "transaction", properties: props, priority: .critical, timestamp: nil)
         log("emitted transaction completed: \(productId) tx=\(transactionId)")
     }
 
-    /// The same event, returning once it was delivered or is in `PendingRetry`. False when there is no
-    /// `distinctId` and nothing was emitted.
-    func trackTransactionCompleted(
-        productId: String,
-        transactionId: String,
-        amount: Double?,
-        currency: String,
-        paywallId: String?,
-        variantId: String?
-    ) async -> Bool {
-        guard let props = completed(productId, transactionId, amount, currency, paywallId, variantId) else { return false }
+    /// The same event for a purchase the store has just made, returning once it was delivered or is in
+    /// `PendingRetry`. A free trial leaves as `trial_started`, as in the Superwall bridge. False when
+    /// there is no `distinctId` and nothing was emitted.
+    func trackPurchase(productId: String, transactionId: String, price: StorePrice, paywallId: String?, variantId: String?) async -> Bool {
+        let type = price.isFreeTrial ? "trial_started" : "completed"
+        guard let props = sale(type, productId, transactionId, price.amount, price.currency, paywallId, variantId) else { return false }
         await batcher.track(name: "transaction", properties: props, priority: .critical, timestamp: nil)
-        log("tracked transaction completed: \(productId) tx=\(transactionId)")
+        log("tracked transaction \(type): \(productId) tx=\(transactionId)")
         return true
     }
 
-    private func completed(
+    private func sale(
+        _ type: String,
         _ productId: String,
         _ transactionId: String,
         _ amount: Double?,
@@ -96,28 +92,40 @@ public final class TransactionEmitter {
         _ paywallId: String?,
         _ variantId: String?
     ) -> [String: AnyCodable]? {
-        guard let distinctId = distinctId(), !distinctId.isEmpty else {
-            log("transaction completed skipped (no distinctId)")
+        guard currentPerson() != nil else {
+            log("transaction \(type) skipped (no distinctId)")
             return nil
         }
 
-        let product = productProvider(productId)
-        var props: [String: AnyCodable] = [
-            "type": AnyCodable("completed"),
-            "tx_id": AnyCodable(transactionId),
-            "product_id": AnyCodable(productId),
-        ]
-        if let amount = amount ?? product?.priceValue, amount > 0 {
-            props["amount"] = AnyCodable(amount)
-        }
-        if let currency = currency ?? product?.currency {
-            props["currency"] = AnyCodable(currency)
-        }
+        var props = transaction(type, productId, transactionId, amount, currency)
         if let paywallId = paywallId {
             props["paywall_id"] = AnyCodable(paywallId)
         }
         if let variantId = variantId {
             props["variant_id"] = AnyCodable(variantId)
+        }
+        return props
+    }
+
+    private func transaction(_ type: String, _ productId: String, _ transactionId: String, _ amount: Double?, _ currency: String?) -> [String: AnyCodable] {
+        var props: [String: AnyCodable] = [
+            "type": AnyCodable(type),
+            "tx_id": AnyCodable(transactionId),
+            "product_id": AnyCodable(productId),
+        ]
+        if SaleEvent.isSale("transaction", type: type), let id = SaleEvent.id(ofTransaction: transactionId) {
+            props[V2EnvelopeBuilder.saleEventIdKey] = AnyCodable(id)
+        }
+        guard type != "canceled" else { return props }
+
+        let product = productProvider(productId)
+        if type == "trial_started" {
+            props["amount"] = AnyCodable(0.0)
+        } else if let amount = amount ?? product?.priceValue, amount > 0 {
+            props["amount"] = AnyCodable(amount)
+        }
+        if let currency = currency ?? product?.currency {
+            props["currency"] = AnyCodable(currency)
         }
         return props
     }
@@ -141,9 +149,9 @@ public final class TransactionEmitter {
 
     // MARK: - Transaction Update
 
-    /// Emits `transaction` for renewed/refunded/canceled StoreKit updates.
-    /// `Transaction.updates` carries no price, so `amount`/`currency` are enriched from
-    /// the product cache. For "canceled" both are skipped (matches the RN SDK).
+    /// Emits `transaction` for renewed/refunded/canceled StoreKit updates, and `trial_started` for a
+    /// free trial. Without `amount`/`currency` they are enriched from the product cache. For
+    /// "canceled" both are skipped (matches the RN SDK).
     public func emitTransactionUpdate(
         type: String,
         productId: String,
@@ -151,35 +159,19 @@ public final class TransactionEmitter {
         amount: Double? = nil,
         currency: String? = nil
     ) {
-        guard let distinctId = distinctId(), !distinctId.isEmpty else {
+        guard currentPerson() != nil else {
             log("transaction update dropped (no distinctId): \(type)")
             return
         }
 
-        var props: [String: AnyCodable] = [
-            "type": AnyCodable(type),
-            "tx_id": AnyCodable(transactionId),
-            "product_id": AnyCodable(productId),
-        ]
-
-        if type != "canceled" {
-            let product = productProvider(productId)
-            if let amount = amount ?? product?.priceValue, amount > 0 {
-                props["amount"] = AnyCodable(amount)
-            }
-            if let currency = currency ?? product?.currency {
-                props["currency"] = AnyCodable(currency)
-            }
-        }
-
+        let props = transaction(type, productId, transactionId, amount, currency)
         batcher.enqueue(name: "transaction", properties: props, priority: .critical, timestamp: nil)
         log("emitted transaction update: \(type) for \(productId) tx=\(transactionId)")
     }
 
-    // MARK: - Private
-
-    private func distinctId() -> String? {
-        distinctIdProvider()
+    /// Nil when nobody was identified yet.
+    func currentPerson() -> String? {
+        distinctIdProvider().flatMap { $0.isEmpty ? nil : $0 }
     }
 
     private func log(_ message: String) {

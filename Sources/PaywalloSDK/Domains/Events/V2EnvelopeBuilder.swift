@@ -239,6 +239,10 @@ public enum V2EnvelopeBuilder {
         return uuidV4Regex.firstMatch(in: value, range: range) != nil
     }
 
+    /// Payload key of a sale of StoreKit that already has its event id. As `installEventId`, it becomes
+    /// the id and leaves the payload.
+    static let saleEventIdKey = "saleEventId"
+
     /// Build the V2 envelope `{context: {...}, events: [{id, ts, name, payload}]}`.
     public static func build(
         events: [EventInput],
@@ -266,9 +270,11 @@ public enum V2EnvelopeBuilder {
             }
 
             var id = UUID().uuidString
-            if let candidate = payload["installEventId"]?.value as? String, isValidUUIDv4(candidate) {
-                id = candidate
-                payload.removeValue(forKey: "installEventId")
+            for key in ["installEventId", saleEventIdKey] {
+                if let candidate = payload[key]?.value as? String, isValidUUIDv4(candidate) {
+                    id = candidate
+                    payload.removeValue(forKey: key)
+                }
             }
 
             var installClassification: String?
