@@ -489,7 +489,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
         var error: String?
         var stoppedInThePause = 0
         private var refusedOnce: Set<Int> = []
-        private var parsed: (raw: String, rows: [String], order: [String]) = ("", [], [])
+        private var parsed: (raw: String, rows: [String], order: [String], places: [String]) = ("", [], [], [])
         private var bodies: [String: String] = [:]
 
         init(seed: UInt64, defaults: UserDefaults, printed: Printed) {
@@ -519,11 +519,12 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
         // MARK: Comparing
 
-        private func disk() -> (rows: [String], order: [String]) {
+        /// `places` is `order` telling a refused sale from the same one waiting.
+        private func disk() -> (rows: [String], order: [String], places: [String]) {
             let raw = defaults.string(forKey: key) ?? "[]"
-            if raw == parsed.raw { return (parsed.rows, parsed.order) }
+            if raw == parsed.raw { return (parsed.rows, parsed.order, parsed.places) }
             let items = (try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [[String: Any]]) ?? []
-            var order: [String] = []
+            var order: [String] = [], places: [String] = []
             let rows = items.map { item -> String in
                 let body = item["body"] as? String ?? ""
                 let event: String
@@ -534,10 +535,11 @@ final class PurchaseQueueLotteryTests: XCTestCase {
                     bodies[body] = event
                 }
                 order.append(event)
+                places.append(event + (item["refusedStatus"] == nil ? "" : "|refused"))
                 return "\(event) attempts=\(item["attempts"] ?? "?") nextAt=\((item["nextAt"] as? NSNumber)?.int64Value ?? -1) dead=\(item["deadLetter"] as? Bool ?? false) refused=\(item["refusedStatus"] ?? "-")"
             }
-            parsed = (raw, rows.sorted(), order)
-            return (parsed.rows, order)
+            parsed = (raw, rows.sorted(), order, places)
+            return (parsed.rows, order, places)
         }
 
         private func row(_ item: Ledger.Item) -> String {
@@ -838,8 +840,8 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             await bind(leaving, held: true)
             if error == nil {
                 // Two notices of the same transaction look the same on the disk. The older one left first.
-                var left = ledger.queue.map { ($0.report, row($0)) } + leaving.map { ($0, reports[$0].row) }
-                error = ledger.release(leaving, kept: disk().order.reversed().compactMap { row in
+                var left = ledger.queue.map { ($0.report, row($0) + ($0.refused == nil ? "" : "|refused")) } + leaving.map { ($0, reports[$0].row) }
+                error = ledger.release(leaving, kept: disk().places.reversed().compactMap { row in
                     left.lastIndex { $0.1 == row }.map { left.remove(at: $0).0 }
                 }.reversed())
             }
