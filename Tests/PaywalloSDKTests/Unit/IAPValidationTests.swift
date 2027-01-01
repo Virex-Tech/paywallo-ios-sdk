@@ -222,6 +222,34 @@ final class IAPValidationTests: XCTestCase {
         XCTAssertTrue(again.allSatisfy { UUID(uuidString: $0.id) != nil })
     }
 
+    /// What `Transaction.updates` brings is closed by the same rule as a purchase.
+    func testARenewalIsFinishedOnceTheSaleIsSafe() async {
+        func renewal(_ id: String, _ type: TransactionUpdateType = .renewed, _ finish: (() async -> Void)?) -> TransactionUpdate {
+            TransactionUpdate(
+                transactionId: id, productId: "com.test.pro", updateType: type, transactionDate: Date(),
+                price: StorePrice(amount: 19.9, currency: "BRL"), finish: finish
+            )
+        }
+        func bring(_ update: TransactionUpdate) async {
+            if let ticket = service.report(update) { await service.close(update, ticket) }
+        }
+        var finished: [String] = []
+        serve(503)
+        await bring(renewal("2000000000000001") { finished.append("on disk") })
+        MockURLProtocol.reset()
+        serve(200)
+        await bring(renewal("2000000000000002") { finished.append("accepted") })
+        // The app still has to deliver a consumable.
+        await bring(renewal("2000000000000003", .renewed, nil))
+        await bring(renewal("2000000000000004", .refunded) { finished.append("refunded") })
+        for _ in 0..<500 where requests(to: "/sdk/ingest/batch") < 3 { try? await Task.sleep(nanoseconds: 2_000_000) }
+        batcher.dispose()
+        await bring(renewal("2000000000000005") { finished.append("in memory") })
+        distinctId = nil
+        await bring(renewal("2000000000000006") { finished.append("nobody") })
+        XCTAssertEqual(finished, ["on disk", "accepted"])
+    }
+
     // MARK: - Order and what is not a sale
 
     func testSettle_emitsBeforeItFinishes() async {

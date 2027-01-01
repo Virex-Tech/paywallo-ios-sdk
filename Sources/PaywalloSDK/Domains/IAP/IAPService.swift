@@ -50,19 +50,38 @@ public final class IAPService: @unchecked Sendable {
         if #available(iOS 15.0, macOS 12.0, *) {
             StoreKitManager.shared.configure(
                 onTransactionUpdate: { [weak self] update in
-                    let isTrial = update.updateType == .renewed && update.price.isFreeTrial
-                    self?.transactionEmitter?.emitTransactionUpdate(
-                        type: isTrial ? "trial_started" : update.updateType.rawValue,
-                        productId: update.productId,
-                        transactionId: update.transactionId,
-                        amount: update.price.amount,
-                        currency: update.price.currency
-                    )
+                    guard let self = self, let ticket = self.report(update) else { return }
+                    Task { await self.close(update, ticket) }
                 },
                 debug: debug
             )
         }
         #endif
+    }
+
+    /// The ticket of the sale that left; nil when the update is not a sale, or nobody is identified.
+    func report(_ update: TransactionUpdate) -> SaleTicket? {
+        guard let emitter = transactionEmitter else { return nil }
+        let isSale = update.updateType == .renewed, person = emitter.currentPerson()
+        let ticket = SaleTicket(buyer: person)
+        SaleTicket.current.withValue(isSale ? ticket : nil) {
+            emitter.emitTransactionUpdate(
+                type: isSale && update.price.isFreeTrial ? "trial_started" : update.updateType.rawValue,
+                productId: update.productId,
+                transactionId: update.transactionId,
+                amount: update.price.amount,
+                currency: update.price.currency
+            )
+        }
+        return isSale && person != nil ? ticket : nil
+    }
+
+    /// As in `settle`. Left open, StoreKit would hand the sale over on every launch, and the server
+    /// forgets an event id after 90 days: the same purchase would become another conversion.
+    func close(_ update: TransactionUpdate, _ ticket: SaleTicket) async {
+        guard let finish = update.finish, await ticket.isSafe() else { return }
+        await finish()
+        log("Transaction finished: \(update.transactionId)")
     }
 
     // MARK: - Load Products

@@ -18,6 +18,8 @@ public struct TransactionUpdate {
     public let transactionDate: Date
     /// What Apple charged, read from the transaction: the product may not be loaded.
     let price: StorePrice
+    /// Nil for a consumable: the app may still have to deliver it, and finds it among the unfinished.
+    let finish: (() async -> Void)?
 }
 
 /// What the App Store recorded in a transaction.
@@ -196,7 +198,8 @@ public final class StoreKitManager: @unchecked Sendable {
             productId: transaction.productID,
             updateType: updateType,
             transactionDate: transaction.purchaseDate,
-            price: Self.price(of: transaction)
+            price: Self.price(of: transaction),
+            finish: transaction.productType == .consumable ? nil : { [weak self] in await self?.finishTransaction(transaction) }
         )
     }
 

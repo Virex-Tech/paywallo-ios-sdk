@@ -113,7 +113,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
     /// The App Store: what it sold, and which transactions the app has not finished.
     private final class Store: @unchecked Sendable {
-        struct Transaction { let tx: String, product: String, trial: Bool, verified: Bool }
+        struct Transaction { let tx: String, product: String, trial: Bool, verified: Bool; var isPriced = true }
         private let lock = NSLock()
         private var sold: [Transaction] = []
         private var unfinished: Set<String> = []
@@ -629,6 +629,8 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             case .held: seen.insert(app.emitter == nil ? "venda antes de iniciar" : "venda entre fullReset e o início")
             case .dropped: if ledger.gone[report] == "repetida" { seen.insert("a mesma compra de novo, com ela na fila") }
             }
+            // Nothing left now: the copy on the disk is as good, and one in memory is not.
+            if ledger.first[report] == nil { ledger.close(report, safe: ledger.batcherOn) }
             if ledger.held.count == 50, ledger.gone.values.contains("teto da espera") { seen.insert("51 à espera do início") }
             await check(action)
         }
@@ -671,15 +673,24 @@ final class PurchaseQueueLotteryTests: XCTestCase {
 
         /// What `Transaction.updates` brings, with the price that comes inside the transaction.
         private func notice(_ type: String, _ tx: String, _ product: String, isPriced: Bool = true, isLoaded: Bool = false) async {
-            guard let emitter = app.emitter else { return }
+            guard app.emitter != nil else { return }
             app.loaded = isLoaded ? product : nil
             let (amount, currency) = PurchaseQueueLotteryTests.products[product]!
-            let isSale = type == "renewed" || type == "trial_started"
+            let isSale = type == "renewed" || type == "trial_started", store = self.store
             let report = add(type, tx, product, person: isSale || ledger.batcherOn ? person : nil, isPriced: isPriced, fromStore: true)
-            emitter.emitTransactionUpdate(
-                type: type, productId: product, transactionId: tx,
-                amount: isPriced ? (type == "trial_started" ? 0 : amount) : nil, currency: isPriced ? currency : nil
+            // One the app already closed comes back only because the story says so.
+            if isSale, !store.all.contains(where: { $0.tx == tx }) {
+                store.sell(.init(tx: tx, product: product, trial: false, verified: true, isPriced: isPriced))
+                ledger.open.insert(tx)
+            }
+            let service = app.service
+            let update = TransactionUpdate(
+                transactionId: tx, productId: product, updateType: TransactionUpdateType(rawValue: isSale ? "renewed" : type)!, transactionDate: Date(),
+                price: StorePrice(amount: isPriced ? Decimal(string: "\(amount)") : nil, currency: isPriced ? currency : nil, isFreeTrial: type == "trial_started"),
+                finish: { await store.finish(tx) }
             )
+            if let ticket = service.report(update) { Task { await service.close(update, ticket) } }
+            if isSale { ledger.closes[report] = tx }
             await follow(report, "\(type) \(tx)")
         }
 
@@ -854,7 +865,7 @@ final class PurchaseQueueLotteryTests: XCTestCase {
             for tx in ledger.open.sorted() where error == nil {
                 guard let sold = store.all.first(where: { $0.tx == tx }) else { continue }
                 seen.insert("a loja entrega de novo o que não foi fechado")
-                await notice(sold.trial ? "trial_started" : "renewed", tx, sold.product)
+                await notice(sold.trial ? "trial_started" : "renewed", tx, sold.product, isPriced: sold.isPriced)
             }
         }
 
