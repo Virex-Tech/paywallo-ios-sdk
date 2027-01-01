@@ -87,7 +87,7 @@ Nenhuma é dependência obrigatória — o SDK funciona sem elas.
 
 ## Versão
 
-Esta distribuição está na versão **2.11.3**, da linha 2.11 do SDK Paywallo; o número de correção pode diferir do usado em Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
+Esta distribuição está na versão **2.11.3**, a mesma do SDK Paywallo para Android (Kotlin), Flutter e React Native. A 2.9.1 conserta só o lado iOS, que passou a preencher no `identify` o `external_user_id` que as outras plataformas já enviavam.
 
 Histórico de mudanças em [CHANGELOG.md](CHANGELOG.md).
 
