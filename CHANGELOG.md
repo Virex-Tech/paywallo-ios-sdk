@@ -9,7 +9,7 @@ Esta distribuição acompanha o SDK Paywallo para React Native — os números d
 compartilhados entre as plataformas. Itens exclusivos de Android (Play Install Referrer,
 GAID, Android ID) não têm equivalente aqui e foram omitidos.
 
-## [2.11.3] - 2027-01-01
+## [2.11.3] - 2027-01-04
 
 ### Corrigido
 
@@ -18,8 +18,8 @@ GAID, Android ID) não têm equivalente aqui e foram omitidos.
 - **Venda desistia depois de 2 reenvios**: com rede fora, tempo esgotado, 5xx, 429 ou 4xx que não seja 400 ou 422, ela agora é tentada a cada 5 minutos até o servidor aceitar, sem limite de tentativas nem de dias, e mesmo que o relógio do aparelho volte. Os outros eventos continuam com 2 reenvios.
 - **Venda recusada com 400 ou 422** fica guardada à parte (até 50), com o status e aviso no log, e não ocupa lugar nem trava as outras.
 - **Fila cheia (50 itens)**: a venda é a última a sair, e nunca sem aviso no log.
-- **Mesma compra contada para outra pessoa**: o evento de venda da App Store tem agora um id fixo por transação, igual em toda tentativa e quando a loja entrega de novo a compra, e sai com quem abriu a compra, mesmo que o usuário troque antes do envio.
-- **Renovação sem valor**: `renewed` leva o preço e a moeda da própria transação, sem depender do produto carregado, e a transação é fechada com a venda aceita ou gravada no aparelho, para a loja não entregar a mesma a cada abertura (consumível fica aberto: o app ainda pode ter de entregar). Compra com oferta leva o preço cobrado, e teste grátis sai como `trial_started`, com valor 0.
+- **Mesma compra contada para outra pessoa**: na compra pelo `IAPService` e na que a loja avisa (renovação, compra aprovada depois), o evento de venda tem agora um id fixo por transação, igual em toda tentativa e quando a loja entrega de novo a compra. A venda pelo `IAPService` sai com quem abriu a compra; as outras, com quem estava no app na hora do aviso, mesmo que o usuário troque antes do envio. Na ponte do Superwall, o id do evento continua sem ser fixo por transação, como na 2.11.2.
+- **Renovação sem valor**: `renewed` leva o preço e a moeda da própria transação, sem depender do produto carregado, e a transação é fechada com a venda aceita ou gravada no aparelho, para a loja não entregar a mesma a cada abertura (consumível fica aberto: o app ainda pode ter de entregar). Compra pelo `IAPService` ou avisada pela loja leva o preço cobrado, com a oferta, e o teste grátis delas sai como `trial_started`, com valor 0. Na ponte do Superwall, o preço, a moeda e o teste grátis (também `trial_started`, com valor 0) continuam vindo do produto do paywall, como na 2.11.2.
 - **Venda rastreada sem `priority: .critical`** esperava o lote na memória. Toda venda agora é crítica.
 - **`fullReset()` no meio de um reenvio apagava as compras à espera**: a resposta que ainda ia chegar gravava uma lista vazia por cima do disco. A fila agora atravessa o `fullReset()`, e o reenvio cortado por ele, ou pela queda da rede, não gasta tentativa.
 - **Fila parada depois de `fullReset()` e novo `initialize()`**: o SDK reusava um vigia de rede já cancelado e seguia "sem rede" até o app fechar. Cada início agora tem o seu.
